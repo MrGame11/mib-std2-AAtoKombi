@@ -1,81 +1,74 @@
-# Windows-Build
+# Building on Windows
 
-Der Windows-Starter baut dieselben zwei Dateien wie `build.sh`:
-`AAtoKombi.jar` und `libext.google.gal.receiver.so`. Die Build-Schritte laufen weiterhin
-in Linux-Containern. Die Einstellungen in `jar/src/de/aatokombi/Config.java`, einschließlich
-Lauftext, Geschwindigkeit und Medienfortschritt mit `LIVE`, gelten auch hier.
+The Windows launcher builds the same two files as `build.sh`, namely `AAtoKombi.jar`
+and `libext.google.gal.receiver.so`. The build runs in Linux containers and uses
+`jar/src/de/aatokombi/Config.java` for settings such as scrolling, scroll speed and
+the media progress display with its `LIVE` indicator.
 
-## Verwendung
+## Usage
 
-1. Docker Desktop installieren, starten und auf **Linux containers** stellen.
-   Docker Desktop kann dafür WSL 2 verwenden; eine eigene Linux-Distribution für die
-   Build-Befehle, Git Bash, ein lokales JDK und Python sind nicht erforderlich.
-2. Den Quellcode dieses Branches vollständig entpacken oder klonen. Beim Aktualisieren
-   eines bestehenden Windows-Checkouts müssen die Shell-Skripte LF-Zeilenenden behalten.
-3. `Config.java` vor dem Bauen nach Wunsch bearbeiten.
-4. `build.bat` doppelklicken und die `MIBHMI.jxe` sowie die **unveränderte originale**
-   `libext.google.gal.receiver.so` derselben Unit auswählen. Alternativ beide Dateien
-   gemeinsam auf `build.bat` ziehen; ihre Reihenfolge wird erkannt.
-5. Bei Erfolg liegen die Ergebnisse in `dist`. Bei einem Doppelklick öffnet sich der
-   Ordner automatisch. Das Konsolenfenster bleibt zur Kontrolle offen.
+1. Install and start Docker Desktop. Select **Linux containers**. Docker Desktop can
+   use WSL 2. You do not need to install a separate Linux distribution for the build
+   commands, Git Bash, a local JDK or Python.
+2. Extract or clone the full source of this branch. When updating an existing Windows
+   checkout, make sure the shell scripts retain LF line endings.
+3. Adjust `Config.java` before building if needed.
+4. Double-click `build.bat` and select `MIBHMI.jxe` and the **unmodified original**
+   `libext.google.gal.receiver.so` from the same unit. You can also drag both files
+   onto `build.bat` in either order. The launcher identifies them by extension.
+5. On success, the results are in `dist`. When you start the launcher by double-clicking,
+   the output folder opens automatically and the console stays open for review.
 
-Mit expliziten Pfaden aus PowerShell, einschließlich optionalem Ausgabeordner:
+You can pass explicit paths and an optional output directory from PowerShell.
 
 ```powershell
 .\build.bat "C:\MIB dump\MIBHMI.jxe" "C:\MIB dump\libext.google.gal.receiver.so" "C:\AA build"
 ```
 
-Für einen Aufruf ohne abschließende Tastendruck-Pause direkt das PowerShell-Skript starten:
+Run the PowerShell script directly to skip the final pause for a keypress.
 
 ```powershell
 powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File .\build.ps1 "C:\MIB dump\MIBHMI.jxe" "C:\MIB dump\libext.google.gal.receiver.so"
 ```
 
-`ExecutionPolicy Bypass` gilt für diesen PowerShell-Prozess und ändert keine dauerhaft
-gespeicherte Ausführungsrichtlinie. Ein fehlgeschlagener Build liefert Exitcode 1.
-Bereits vorhandene Dateien in `dist` können von einem älteren Build stammen; nur nach
-der Erfolgsmeldung die neuen Ergebnisse verwenden.
+`ExecutionPolicy Bypass` applies only to that PowerShell process. The saved execution
+policy stays unchanged. A failed build returns exit code 1. Files in `dist` may be left
+over from an earlier build. Use them only after the current run reports success.
 
-Die einmalige JXE-Konvertierung wird wie bei `build.sh` anhand des SHA-256 der Eingabe
-zwischengespeichert. Beide Starter verwenden `jar/lib/MIBHMI.jar` und
-`jar/lib/.MIBHMI.jxe.sha256`. Der erste Build benötigt Downloads für die Docker-Images
-und die Toolchain. `JXE2JAR_IMAGE` kann wie unter Linux/macOS über die Umgebung gesetzt werden.
-Die Installation auf der Unit erfolgt anschließend wie bisher über die Toolbox.
+As with `build.sh`, the launcher caches the JXE conversion using the input's SHA-256
+hash. Both launchers use `jar/lib/MIBHMI.jar` and `jar/lib/.MIBHMI.jxe.sha256`.
+The first build downloads the Docker images and toolchain. You can set `JXE2JAR_IMAGE`
+in the environment as on Linux or macOS. Installation on the unit still uses the toolbox.
 
-## Übernahme und genaue Abweichungen
+## Windows port and changes
 
-Grundlage ist der angefragte Windows-Build-Commit
-`6f5fc56dca27d1980fcacbaa9adc071cee24558f`.
+The port is based on Windows build commit `6f5fc56dca27d1980fcacbaa9adc071cee24558f`.
 
-- `build.bat`: unverändert übernommen; Windows-Zeilenenden (CRLF).
-- `build.ps1`: übernommen. Zusätzlich werden auch `jar/build.sh` und `shim/build.sh`
-  auf falsche CRLF-Zeilenenden geprüft; die Vorlage prüft nur `docker/entrypoint.sh`.
-  Die Fehlermeldung nennt die betroffene Datei.
-- `.gitattributes`: die vier Regeln der Vorlage übernommen und um LF für `*.ps1` ergänzt.
-- `.gitignore`: `output/` ergänzt. Die zusätzlichen Regeln der Vorlage für unbenutzte
-  temporäre Verzeichnisse unter dem alten Projektnamen, interne Forschung,
-  CarPlay-Werkzeuge und `.venv/` wurden nicht übernommen.
-- `README.md`: Windows-Anleitung in die bestehende Testbranch-Dokumentation integriert,
-  Pfade mit Leerzeichen gezeigt und die Rolle von WSL 2 präzisiert.
-- `docs/WINDOWS_BUILD.md`: diese ergänzende Anleitung und Änderungsliste neu angelegt.
+- `build.bat` was carried over unchanged with Windows line endings (CRLF).
+- `build.ps1` extends the original CRLF check for `docker/entrypoint.sh` to
+  `jar/build.sh` and `shim/build.sh`. The error message names the affected file.
+- `.gitattributes` retains the four original rules and adds LF for `*.ps1`.
+- `.gitignore` adds `output/`. The port omits the original rules for unused temporary
+  directories under the old project name, internal research, CarPlay tools and `.venv/`.
+- `README.md` integrates the Windows instructions into the existing test branch
+  documentation, shows paths with spaces and explains the role of WSL 2.
+- `docs/WINDOWS_BUILD.md` adds this guide and list of changes.
 
-Der Lenkrad-Auswahl-Commit `4e7c440f2299cfadb81d0de8d500e02c60e8c894` ist nicht Teil
-dieser Übernahme. Java- und Shim-Quellcode, `Config.java`, `build.sh`, Dockerfile und
-Toolbox-Dateien werden durch die Windows-Erweiterung nicht geändert.
+The steering wheel selection commit `4e7c440f2299cfadb81d0de8d500e02c60e8c894` was
+separate from the Windows port. The Windows changes left Java and shim sources,
+`Config.java`, `build.sh`, the Dockerfile and toolbox files unchanged.
 
-## Prüfung bei der Übernahme
+## Checks performed during the port
 
-- PowerShell-Syntaxprüfung und 13 Ablaufprüfungen mit PowerShell 7.4.6 unter Linux und
-  einem simulierten Docker-Kommando bestanden: Erstbau, Cache-Wiederverwendung,
-  Pfade mit Leerzeichen und eckigen Klammern, vertauschte Eingaben, bereits abgelegte
-  GAL-Datei, fehlende Eingabe, Docker-Ausfall, falscher Container-Modus, fehlgeschlagene
-  Konvertierung, fehlendes Konvertierungsergebnis, Image-/Kompilierfehler und CRLF
-  in jedem der drei Shell-Skripte. Erfolgsfälle prüfen auch die Ausgabedateien und
-  den mit `build.sh` kompatiblen Hash-Cache.
-- Echter JAR-Build gegen die bereitgestellte HMI sowie die bestehenden Text-,
-  Lauftext-, Fortschritts- und Navigations-Mapping-Tests bestanden.
-- Ein kompletter Neubau des Docker-Toolchain-Images konnte in der Cloud wegen fehlender
-  DNS-Auflösung für die Ubuntu-Paketserver nicht abgeschlossen werden.
-- Windows PowerShell 5.1, die Windows-Dateidialoge, Drag-and-drop und Docker Desktop
-  wurden hier nicht auf einem Windows-System ausgeführt. Die Ablaufprüfungen ersetzen
-  diesen Test nicht.
+- PowerShell syntax checks and 13 workflow tests passed on Linux with PowerShell 7.4.6
+  and a simulated Docker command. Coverage included the first build, cache reuse, paths
+  with spaces and square brackets, reversed inputs, an already staged GAL file, missing
+  input, Docker failure, the wrong container mode, conversion failure, missing conversion
+  output, image and compilation failures, and CRLF in each of the three shell scripts.
+  Successful cases also checked the outputs and the hash cache shared with `build.sh`.
+- A real JAR build against the supplied HMI passed, as did the existing text, scrolling,
+  progress and navigation mapping tests.
+- A clean rebuild of the entire Docker toolchain image in the cloud could not finish
+  because DNS resolution for the Ubuntu package servers failed.
+- Windows PowerShell 5.1, the Windows file dialogs, drag and drop and Docker Desktop
+  still need testing on Windows. The simulated workflows do not cover the Windows UI.

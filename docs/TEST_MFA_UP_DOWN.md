@@ -1,52 +1,49 @@
-# Zweiter Testbranch: direkte Auf-/Ab-Tasten und erzwungene Medienausgabe
+# Second test branch — direct up/down keys and forced media output
 
-Branch: `test/mfa-up-down-forced-media`, abgezweigt von `40e0d89` des ersten Testbranches.
-Die Lauftexte, LIVE-Anzeige, Zeitformatierung und der Windows-Build sind enthalten.
+`test/mfa-up-down-forced-media` branched from the first test branch at `40e0d89`.
+It includes scrolling, the LIVE indicator, time formatting and the Windows build.
 
-**Aktueller Stand:** Der Branch enthält zusätzlich den [Abbruchtest](TEST_NAV_CANCEL.md).
-Dafür ist `TEST_FORCE_MEDIA_NAVIGATION` jetzt standardmäßig **false**. Für den hier
-beschriebenen erzwungenen Medien-/Tastentest den Schalter am PC auf **true** setzen und
-neu bauen. Das frühere Paket `06baf80` verwendete noch `true` als Standard.
+**Current default.** This branch now includes the [cancellation test](TEST_NAV_CANCEL.md).
+To support it, `TEST_FORCE_MEDIA_NAVIGATION` now defaults to **false**. For the forced
+media and key test described here, set the switch to **true** on the PC and rebuild.
+The previous package at `06baf80` defaulted to `true`.
 
-## Was dieser Test macht
+## What this test does
 
-- Direkte DSI-Ereignisse `KEY_MFW_UP` wählen die Navigationsansicht auf der Medienseite.
-- `KEY_MFW_DOWN` wählt dort die Musikansicht. Wiederholte Eingaben derselben Richtung
-  behalten die Ansicht; eine neue Zielführung startet wieder mit Navigation.
-- `TEST_FORCE_MEDIA_NAVIGATION=true` erzwingt ab dem Start des HMI die AA-Ausgabe auf
-  der **Medienseite**, auch wenn die Headunit eine native Navigation besitzt.
-- Die ursprüngliche `DedicatedAudioControl`-Ersetzung wurde entfernt. BAP NEXT/PREVIOUS
-  sowie Vor-/Rücklauf werden in diesem Branch nicht als Ansichtsumschaltung abgefangen.
+- A direct DSI `KEY_MFW_UP` event selects the navigation view on the Media page.
+- `KEY_MFW_DOWN` selects music on that page. Repeated presses in the same direction
+  keep the selected view. A new route starts in the navigation view.
+- `TEST_FORCE_MEDIA_NAVIGATION=true` sends Android Auto (AA) guidance to the **Media
+  page** from HMI startup, even on a head unit with built-in navigation.
+- This branch removes the previous `DedicatedAudioControl` replacement. BAP NEXT,
+  PREVIOUS, fast-forward and rewind keep their normal behavior.
 
-Die Umschaltung setzt eine aktive AA-Audioquelle, AA-Verbindung und laufende AA-Zielführung
-voraus; `SHOW_NAV`, `SHOW_MEDIA` und `MFA_UP_DOWN_SWITCH` müssen eingeschaltet sein.
-Sie ändert den AAtoKombi-Inhalt auf der Medienseite. Die übergeordneten MFA-Menüseiten
-werden weiterhin vom Kombiinstrument bedient; AAtoKombi schaltet diese Seiten nicht um.
+Switching requires AA to be the active audio source, an active AA connection and
+ongoing AA guidance. Enable `SHOW_NAV`, `SHOW_MEDIA` and `MFA_UP_DOWN_SWITCH`. The
+keys select the content AAtoKombi displays on the Media page. The instrument cluster
+still controls which top-level MFA page is open.
 
-## Was am Fahrzeug noch unbestätigt ist
+## What remains unconfirmed in the vehicle
 
-Die Schnittstelle definiert direkte UP/DOWN-Kennungen. Daraus folgt nicht, dass die
-Auf-/Ab-Tasten neben OK deines Golf diese Ereignisse tatsächlich an die Headunit senden.
-Die normale `KeyListener`-Schnittstelle der bereitgestellten HMI benennt stattdessen
-unter anderem die uneindeutigen Pfeilgruppen A/B; eigene `KEY_MFW_UP/DOWN`-Kennungen
-fehlen dort. Deshalb beobachtet dieser Test die rohe DSI-KeyPanel-Schnittstelle,
-bevor die konfigurationsabhängige Umwandlung eine Rolle spielt.
+The interface defines dedicated UP and DOWN codes. Whether the keys beside OK on a
+Golf send those events to the head unit remains unknown. The supplied HMI's regular
+`KeyListener` interface includes ambiguous arrow groups A and B but lacks dedicated
+`KEY_MFW_UP/DOWN` identifiers. The test therefore observes the raw DSI KeyPanel
+events before the configuration-dependent conversion.
 
-Sendet das Kombiinstrument beim Druck auf diese Tasten ausschließlich BAP-Befehle
-oder verarbeitet es den Druck intern, kann dieser Test darauf nicht reagieren.
-Er weicht dann **nicht** automatisch auf die Titelwechsel-Tasten oder die uneindeutigen
-Pfeilgruppen A/B aus. Das wäre wieder die ungeklärte Belegung aus dem ersten Test.
+If the cluster sends only BAP commands or handles the keypress internally, the listener
+cannot react. It deliberately avoids falling back to the track buttons or ambiguous
+A/B arrow groups because their mapping was unresolved in the first test.
 
-Der Listener beobachtet Ereignisse; er unterdrückt keine Serienfunktion. Sendet das
-Kombiinstrument zusätzlich einen BAP-Audiobefehl, bleibt dessen Serienwirkung erhalten.
-Beim Test deshalb auch auf einen unbeabsichtigten Titelwechsel oder eine zusätzliche
-MFA-Menüaktion achten. Die aktuell geöffnete MFA-Seite wird nicht separat abgefragt:
-ein weitergeleitetes UP/DOWN kann bei aktiver AA-Musik/Zielführung auch die im Hintergrund
-gespeicherte Ansicht ändern.
+The listener observes events and leaves stock actions enabled. If the cluster also sends
+a BAP audio command, its normal action still runs. Watch for an unintended track change
+or an additional MFA menu action. The code does not query the currently open MFA page.
+During AA music and guidance, a forwarded UP/DOWN event can change the stored view
+in the background.
 
-## Einstellungen am PC
+## PC build settings
 
-Für den ursprünglichen Medien-/Tastentest in `jar/src/de/aatokombi/Config.java` einstellen:
+For the original media and key test, set these values in `jar/src/de/aatokombi/Config.java`.
 
 ```java
 public static final boolean MFA_UP_DOWN_SWITCH = true;
@@ -54,73 +51,73 @@ public static final boolean TEST_FORCE_MEDIA_NAVIGATION = true;
 public static final boolean TEST_LOG_MFA_KEYS = true;
 ```
 
-`TEST_FORCE_MEDIA_NAVIGATION=false` und ein neuer Build stellen die automatische
-AA-Pfadauswahl wieder her. Der Test ändert weder Codierung noch persistente Einstellungen
-der Unit oder des Kombiinstruments. `ClusterCaps.isNavCapable()` meldet weiterhin das
-echte Headunit-Feature; nur `useNativeNavigation()` für die AA-Ausgabe wird übersteuert.
-Damit werden die serienmäßigen Navi-Listener nicht durch eine falsche Geräteerkennung
-abgeschaltet. Der Override gilt auch für den PQ-Ausgabepfad; die physische Tastenfunktion
-ist auf MQB, PQ und AID bislang ungetestet.
+Set `TEST_FORCE_MEDIA_NAVIGATION=false` and rebuild to restore automatic AA routing.
+The test leaves coding and persistent settings on the head unit and cluster unchanged.
+`ClusterCaps.isNavCapable()` still reports the actual head unit feature. Only
+`useNativeNavigation()` for AA output is overridden. This preserves the stock navigation
+listeners. The override also applies to PQ output. Physical key behavior remains
+untested on MQB, PQ and AID.
 
-Ohne den Override verwendet eine nav-fähige Unit wieder die native Navi-Seite; die
-neue Tasten-Umschaltung ist auf diesem Ausgabeweg nicht aktiv. Die Abbruchabfrage einer
-AA-Route wird im aktuellen Stand über den zusätzlichen [Abbruchtest](TEST_NAV_CANCEL.md)
-behandelt; die Darstellung des Menüs übernimmt weiterhin das Kombiinstrument.
+With the override off, a navigation-capable unit uses the native Navigation page again.
+The new view selection is inactive on that path. The current branch handles a confirmed
+AA stop request through the separate [cancellation test](TEST_NAV_CANCEL.md).
+The cluster draws the confirmation menu.
 
-## Fahrzeugtest und Protokoll
+## Vehicle test and log
 
-1. Gegen die eigenen Unit-Dateien bauen, JAR installieren und HMI/Unit neu starten.
-   Ist das `libgal` der bisherigen Lauftext-Testversion schon installiert, muss für
-   diese Änderung nur die JAR aktualisiert werden; `libgal` ist unverändert.
-2. Im Stand AA verbinden, Musik und eine Route starten, dann im Kombiinstrument die
-   Audio-/Medienseite öffnen. Auch auf einer nav-fähigen Unit sollen dort die AA-Hinweise erscheinen.
-3. ↑ und ↓ einzeln drücken: erwartet ↑=Navigation und ↓=Musik. Anschließend die unteren
-   Titelwechsel-Tasten prüfen und beobachten, ob neben dem Anzeigewechsel etwas anderes passiert.
-4. Nach dem Test `/dev/shmem/aatokombi_keys.log` per FTP sichern. Ein Neustart löscht
-   die RAM-Datei. Am bestehenden Toolbox-Dump wurde keine Erweiterung vorgenommen.
+1. Build against files from your own unit, install the JAR and restart the HMI or unit.
+   If the previous scrolling test's patched `libgal` is already installed on this unit,
+   only the JAR needs updating because the library is unchanged.
+2. With the vehicle stationary, connect AA, start music and a route, then open the
+   Audio or Media page on the cluster. With the override enabled, AA guidance should
+   appear there even on a navigation-capable unit.
+3. Press ↑ and ↓ separately. Expect ↑ to select navigation and ↓ to select music.
+   Then check the lower track buttons. Look for any other action accompanying the view change.
+4. Save `/dev/shmem/aatokombi_keys.log` via FTP before rebooting. The log lives in RAM
+   and is cleared by a reboot. The existing toolbox dump has no additional log export.
 
-Das Protokoll enthält höchstens 128 Zeilen, dann beginnt es neu (rund 32 KiB maximal).
-Es erfasst Zeit, numerische Keyboard-/Tasten-/Statuswerte und die ausgewählte Ansicht;
-keine Namen, Titel, Telefonnummern oder Zeicheneingaben.
+The log starts over after 128 lines, with a maximum size of about 32 KiB. It records
+the time, numeric keyboard, key and status values, and the selected view. It excludes
+names, titles, phone numbers and typed characters.
 
-- `START ... UP=... DOWN=...`: aus der laufenden Firmware gelesene Kennungen.
-- `ATTACHED`: KEY2-Benachrichtigung für die konfigurierte KeyPanel-Instanz angemeldet.
-- `KEY ... selected=true`: bestätigtes UP/DOWN wurde für die Ansicht übernommen.
-- `KEY ... selected=false`: andere Taste/Status, ungültige Daten oder Bedingungen nicht erfüllt.
-- `DISABLED`: Konstanten fehlen oder sind uneindeutig; es werden keine geratenen Codes verwendet.
-- `ATTACH FAILED` / `DSI error`: Anbindung oder Benachrichtigung konnte nicht eingerichtet werden.
+| Log entry | Meaning |
+| --- | --- |
+| `START ... UP=... DOWN=...` | Codes read from the running firmware. |
+| `ATTACHED` | Registered for KEY2 notifications on the configured KeyPanel instance. |
+| `KEY ... selected=true` | Accepted a verified UP/DOWN event to select the view. |
+| `KEY ... selected=false` | Another key or status, invalid data or unmet conditions. |
+| `DISABLED` | Constants were missing or ambiguous. The code does not guess key values. |
+| `ATTACH FAILED` / `DSI error` | Could not attach the listener or set up notifications. |
 
-Keine `KEY`-Zeile bei vorhandener `ATTACHED`-Meldung bedeutet zunächst nur, dass dieser
-Listener kein passendes Lenkradereignis erhalten hat. Das Protokoll erlaubt die nächste
-Zuordnungsprüfung, ersetzt aber keinen Mitschnitt des gesamten Fahrzeugbusses.
+An `ATTACHED` message with no `KEY` line only establishes that this listener received
+no matching steering wheel event. The log helps check the mapping but covers only
+a small part of the vehicle's bus traffic.
 
-## Ursprüngliche Implementierung und Änderungen bis `06baf80`
+## Original implementation and changes through `06baf80`
 
-- `DedicatedAudioControl.java` entfernt: die Serienklasse übernimmt wieder alle BAP-Audioaktionen.
-- `MfaViewKeys.java` neu: eigener DSI-KeyPanel-Listener, an `AndroidAutoTarget` Start/Stop
-  gekoppelt. Nutzt die konfigurierte Service-Instanz, entfernt eigene Listener/Notifications
-  beim Stop und meldet sie nach Service-Wiederverbindung erneut an.
-- `MfaKeyCodes.java` neu: liest die realen Runtime-Konstanten per Reflection. Nur
-  `KBD_MFW`/`KBD_MFW_3GP`, gültige Daten und `KST_PRESSED` für die eindeutigen UP/DOWN-Codes
-  werden akzeptiert. Titel-, A/B-, Links/Rechts-, Lautstärke- und Sprachtasten werden
-  nicht als alternative UP/DOWN-Kennungen zugelassen.
-- `MfaKeyLog.java` neu: begrenztes RAM-Protokoll für die unbestätigte physische Zuordnung.
-- `MediaViewMode` auf explizite Auf-/Ab-Auswahl umgestellt; keine BAP-Parameter mehr.
-- `ClusterCaps.useNativeNavigation()` und `AANavReader` trennen Ausgabe-Override und echte
-  Navi-Erkennung. MQB-`CurrentStationInfo` berücksichtigt den Override; PQ berücksichtigt
-  jetzt ebenfalls die gewählte Medien-/Navigationsansicht.
-- `Config.java` um die drei obigen Schalter ergänzt. Bisherige Einstellwerte unverändert.
-- Tests für Tastenfilter, Kontextbedingungen, wiederholte Anmeldung, Abmeldung,
-  Service-Neuverbindung, teilweise fehlgeschlagene Anmeldung und uneindeutige Konstanten ergänzt.
-  Routing-/Lauftexttests an die zweite Variante angepasst.
-- README, Architektur- und Testdokumentation aktualisiert; diese Anleitung neu.
-- Keine Änderungen an Shim, `libgal`, Toolbox oder Windows-Startern.
+- Removing `DedicatedAudioControl.java` restores the stock class for all BAP audio actions.
+- `MfaViewKeys.java` adds a DSI KeyPanel listener tied to `AndroidAutoTarget` startup and
+  shutdown. It uses the configured service instance, removes its own listeners and
+  notifications when stopped and registers them again after the service reconnects.
+- `MfaKeyCodes.java` reads runtime constants through reflection. It accepts only
+  `KBD_MFW` or `KBD_MFW_3GP`, valid data and `KST_PRESSED` for unambiguous UP/DOWN
+  codes. It rejects track, A/B, left/right, volume and voice keys as substitutes.
+- `MfaKeyLog.java` adds a bounded in-memory log for checking the physical mapping.
+- `MediaViewMode` now takes an explicit up/down selection without BAP parameters.
+- `ClusterCaps.useNativeNavigation()` and `AANavReader` separate the output override
+  from native navigation detection. MQB `CurrentStationInfo` respects the override.
+  PQ also respects the selected music or navigation view.
+- `Config.java` adds the three switches above and preserves the previous settings.
+- Tests cover key filtering, context checks, repeated registration, removal, service
+  reconnection, partial registration failure and ambiguous constants. Routing and
+  scrolling tests were updated for the second variant.
+- The README, architecture notes and test documentation were updated and this guide added.
+- The shim, `libgal`, toolbox and Windows launchers remain unchanged.
 
-Die PC-Tests verwenden den echten Mod-Code mit simulierten HMI-/DSI-Schnittstellen.
-Sie prüfen keine reale Tastenweiterleitung, CAN/BAP-Kommunikation oder Tacho-Darstellung.
+The PC tests run the real mod code with simulated HMI and DSI interfaces. They cannot
+verify physical key forwarding, CAN/BAP traffic or cluster rendering.
 
-Vollständiger JAR-Build und die Text-/Lauftext-/Fortschritts-/Navigations-/Tastentests
-sind gegen die bereitgestellte HMI bestanden. Zusätzlich wurden ein separater Build
-und die Routing-/Tastentests mit `TEST_FORCE_MEDIA_NAVIGATION=false` ausgeführt:
-Die automatische MQB-/PQ-Ausgabe bleibt bei ausgeschaltetem Override erhalten.
-Die nachfolgenden Änderungen und Prüfungen sind in [TEST_NAV_CANCEL.md](TEST_NAV_CANCEL.md) dokumentiert.
+The full JAR build and text, scrolling, progress, navigation and key tests passed against
+the supplied HMI. A separate build and the routing and key tests also passed with
+`TEST_FORCE_MEDIA_NAVIGATION=false`. Automatic MQB and PQ routing is preserved with the
+override off. [TEST_NAV_CANCEL.md](TEST_NAV_CANCEL.md) documents subsequent changes and tests.

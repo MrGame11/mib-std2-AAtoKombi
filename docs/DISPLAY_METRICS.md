@@ -1,115 +1,114 @@
-# MFA/MFD: Auflösung, Schrift und Messungen
+# MFA and MFD display resolution, fonts and measurements
 
-Stand: 2026-10-28. Referenz des Nutzers: **Golf 7 Facelift (2018), MQB mono,
-5G1 920 740 C, SW 0310, HW 202**. Dafür liegt noch keine Pixelmessung vor.
+Reference as of 2026-10-28 — **2018 Golf 7 facelift, monochrome MQB cluster,
+5G1 920 740 C, software 0310, hardware 202**. Pixel measurements for this unit
+are still pending.
 
-## Ergebnis der Recherche
+## Research findings
 
-Eine verifizierte Zuordnung von Panelauflösung, aktiver Textfläche und Fontmetriken für MQB/PQ,
-jeweils mono und farbig, konnte mit den hier erreichbaren Quellen nicht hergestellt werden.
-Suchmaschinen, Volkswagen Newsroom, Ersatzdisplayanbieter und SSP-Seiten wurden durch den
-Netzwerkzugang mit HTTP 403 blockiert; GitHub war erreichbar. Auch die Suche nach der konkreten
-Teilenummer lieferte dort keine verwertbaren Schrift- oder Auflösungsdaten. Das ist keine Aussage,
-dass solche Unterlagen grundsätzlich nicht existieren.
+The available sources did not establish the panel resolution, usable text area and
+font metrics for monochrome and color MQB and PQ clusters. Search engines, Volkswagen
+Newsroom, replacement display suppliers and self-study program sites returned HTTP 403
+on the research network. GitHub was accessible, but searching for the specific part
+number there yielded no usable font or resolution data. Other documentation may exist.
 
-| Variante | Verifiziertes Pixelprofil für AAtoKombi |
-|---|---|
-| MQB mono, 5G1 920 740 C / SW 0310 / HW 202 | Noch offen; manuell messbar |
-| Andere MQB mono | Offen; Werte des Referenzgeräts nicht automatisch übertragen |
-| MQB farbig | Offen; eigenes Font-/Layoutprofil erforderlich |
-| PQ mono | Offen; Generation und Teilenummer erforderlich |
-| PQ farbig | Offen; Generation und Teilenummer erforderlich |
-| AID / Virtual Cockpit | Offen für die BAP-Textzeilen; Videoflächen sind keine Textmetriken |
+| Variant | Status of verified pixel measurements for AAtoKombi |
+| --- | --- |
+| Monochrome MQB, 5G1 920 740 C / SW 0310 / HW 202 | Pending. Can be measured manually. |
+| Other monochrome MQB | Pending. Verify each unit before reusing the reference measurements. |
+| Color MQB | Pending. Needs its own font and layout measurements. |
+| Monochrome PQ | Pending. Generation and part number are required. |
+| Color PQ | Pending. Generation and part number are required. |
+| AID / Virtual Cockpit | Pending for BAP text rows. Video dimensions do not establish text metrics. |
 
-Die gefundenen Open-Source-Quellen grenzen ältere oder andere Anzeigepfade ab:
+The following open-source projects cover older or different display paths.
 
-- [MFAImageTool](https://github.com/surdu/MFAImageTool/blob/master/index.html) arbeitet mit einem
-  **64 × 88 Pixel großen Zeichenbereich** für die ältere VW2002FISWriter-Anbindung. Daraus folgt
-  weder die Gesamtauflösung eines aktuellen Kombiinstruments noch eine MQB-Zeilenbreite.
-- [TLBFISLib](https://github.com/domnulvlad/TLBFISLib) dokumentiert die ältere Dreileiter-Anbindung
-  und verschiedene Textfonts. Deren Fontauswahl ist kein Nachweis für die BAP-Fonts im Golf 7.
-- [VcMOSTRenderMqb](https://github.com/OneB1t/VcMOSTRenderMqb) behandelt die Videoausgabe zum
-  Virtual Cockpit über MOST. Ein eigener Font in dieser Videoausgabe beschreibt nicht die vom
-  Kombiinstrument gerenderten `CurrentStationInfo`-/`TurnToInfo`-Zeilen.
+- [MFAImageTool](https://github.com/surdu/MFAImageTool/blob/master/index.html) uses a
+  **64 × 88 pixel drawing area** with the older VW2002FISWriter interface. This gives
+  neither the full resolution of a current cluster nor the width of an MQB text row.
+- [TLBFISLib](https://github.com/domnulvlad/TLBFISLib) documents the older three-wire
+  interface and several text fonts. Its font selection does not establish which fonts
+  the Golf 7 cluster uses for BAP text.
+- [VcMOSTRenderMqb](https://github.com/OneB1t/VcMOSTRenderMqb) sends video to the
+  Virtual Cockpit over MOST. A font used in that video does not describe the
+  `CurrentStationInfo` or `TurnToInfo` rows that the cluster renders.
 
-Keine dieser Quellen wurde als Pixelprofil in den Testbranch übernommen.
+None of these sources supplied a pixel profile for this test branch.
 
-## Was die bereitgestellte HMI-Datei tatsächlich zeigt
+## Evidence from the supplied HMI
 
-Der aus der bereitgestellten JXE erzeugte `MIBHMI.jar` enthält keine TTF-, OTF-, FNT-, BDF- oder
-PCF-Fontdateien. Das allein schließt eingebettete Fontdaten in anderen Formaten nicht aus. Für
-AAtoKombi entscheidend: Die verwendeten BAP-Funktionen senden Text an das Kombiinstrument; sie
-rendern diese Zeilen nicht selbst mit einem Font aus dem Infotainment.
+The `MIBHMI.jar` generated from the supplied JXE contains no TTF, OTF, FNT, BDF or PCF
+font files. Other formats could still contain embedded fonts. For AAtoKombi, the BAP
+functions send text to the instrument cluster, which draws the rows using its own fonts.
 
-Die untersuchten `ASG_Capabilities_PresentationCapabilities` für Audio und Navigation enthalten
-keine Buchstabenbreitentabelle oder Pixelbreite dieser Textzeilen. Auch die geprüften
-`DisplayIdentification`-/`KombiDisplayStatus`-Klassen liefern keine solchen Fontmetriken.
+The audio and navigation versions of `ASG_Capabilities_PresentationCapabilities` inspected
+here contain no character width table or pixel widths for these rows. The inspected
+`DisplayIdentification` and `KombiDisplayStatus` classes also lack these metrics.
 
-Die folgenden **Transportgrenzen** wurden dagegen an den Serializer-Konstruktoren und
-`BAPString.computeMaximalStringPayloadByteLength` / `transformContentByByteLength` nachvollzogen:
+The serializer constructors and the methods `BAPString.computeMaximalStringPayloadByteLength`
+and `transformContentByByteLength` establish the following **transport limits**.
 
-| Feld | BAPString-Kapazität | UTF-8-Nutzdaten nach Längenpräfix |
-|---|---:|---:|
-| MQB Medien, je Feld | 73 Bytes | 72 Bytes |
-| PQ Medien, je Feld | 49 Bytes | 48 Bytes |
-| MQB Navi `turnToInfo` | 76 Bytes | 75 Bytes |
-| PQ Navi `turnToInfo` | 75 Bytes | 74 Bytes |
+| Field | BAPString capacity | UTF-8 payload after the length prefix |
+| --- | ---: | ---: |
+| MQB media, per field | 73 bytes | 72 bytes |
+| PQ media, per field | 49 bytes | 48 bytes |
+| MQB navigation `turnToInfo` | 76 bytes | 75 bytes |
+| PQ navigation `turnToInfo` | 75 bytes | 74 bytes |
 
-Diese Zahlen sagen nichts über die physisch sichtbaren Pixel oder Zeichen aus. Die früher als
-Zeichenlimits bezeichneten Medienwerte 72/48 sind nur für einbyteigen ASCII-Text zahlenmäßig gleich.
+These limits do not determine the number of visible pixels or characters. The media
+limits of 72 and 48 bytes equal the character count only for single-byte ASCII text.
 
-## Manuelles Messen am MQB-Mono-Referenzgerät
+## Measuring the monochrome MQB reference cluster
 
-Ja: Ein gemessenes Breitenprofil würde die aktuellen Zeichenanzahl-Schätzungen deutlich verbessern.
-Für die Erkennung abgeschnittener Buchstaben genügt eine Breitentabelle; vollständige Bitmapbilder
-jedes Zeichens und der offizielle Fontname sind dafür nicht erforderlich.
+Measured widths would improve the current character-count estimates. A width table
+is sufficient to detect clipping. Full glyph bitmaps and the official font name
+are optional.
 
-Bitte je tatsächlich genutztem Layout getrennt messen:
+Measure each layout separately.
 
-| Ansicht | Zu messende Zeile |
-|---|---|
-| Medien, Fortschritt aus | Titel in der großen Primärzeile |
-| Medien, Fortschritt an | Titel; zusätzlich Artist, Album und Fortschrittszeile zur Layoutkontrolle |
-| Navi in der Medienseite | Straßenname in der Sekundärzeile, ohne eingeblendete Spurzeile |
-| Native Navi-Seite über BAP | Straßenname, sofern auf dem Gerät verfügbar |
+| View | Row to measure |
+| --- | --- |
+| Media with progress off | Track title in the large primary row |
+| Media with progress on | Track title, plus artist, album and progress rows to verify the layout |
+| Navigation on the Media page | Street name in the secondary row with lane guidance hidden |
+| Native Navigation page via BAP | Street name, if available on the unit |
 
-Ein nicht vorhandenes Layout als nicht verfügbar markieren. Eine Zeile nur dann mit einer anderen
-zusammenfassen, wenn gleiche Testtexte nachweislich dieselben Maße haben.
+Mark unavailable layouts as such. Combine two rows only after verifying that identical
+test strings produce identical measurements.
 
-Benötigt werden:
+1. Measure the **usable row width in physical LCD pixels** between clipping boundaries.
+   Exclude margins, icons and reserved areas. Panel diagonal alone is insufficient.
+2. Measure the **character advance** from the start of one character to the start of the
+   next, including spacing. The illuminated pixels cover only part of that distance.
+3. Include **spaces, digits, punctuation, upper- and lowercase letters**, the accented
+   characters and sharp S in `ÄÖÜäöüß`. A good initial comparison uses `i`, `l`, `I`, `M`, `W`,
+   `m`, `w` and `0`.
+4. Try **strings close to the clipping boundary**. Record which character is partly or
+   completely clipped to account for centering and possible ellipses.
 
-1. **Nutzbare Zeilenbreite in echten LCD-Pixeln** zwischen den Clippinggrenzen, nach Abzug von
-   Rändern, Icons und reservierten Bereichen. Die Paneldiagonale allein reicht nicht.
-2. **Zeichen-Vorschub**: Abstand vom Start eines Buchstabens zum Start des nächsten, einschließlich
-   Leerraum. Die Breite der leuchtenden Pixel allein ist nicht ausreichend.
-3. **Leerzeichen, Ziffern und Satzzeichen**, außerdem `ÄÖÜäöüß`, normale Klein- und Großbuchstaben.
-   Besonders aussagekräftig für einen ersten Vergleich sind `i`, `l`, `I`, `M`, `W`, `m`, `w` und `0`.
-4. **Kontrolltexte nahe der Clippinggrenze** und Angabe, welcher Buchstabe teilweise oder vollständig
-   abgeschnitten wird. Damit lassen sich Zentrierung und mögliche Auslassungspunkte berücksichtigen.
+Repetitions such as `iiiiiiiiii`, `MMMMMMMMMM`, `0000000000` and `A A A A` help measure
+advance. For ten identical characters without kerning, use the following formula.
 
-Für den Vorschub sind Wiederholungen wie `iiiiiiiiii`, `MMMMMMMMMM`, `0000000000` und `A A A A`
-praktisch. Wenn kein Kerning verwendet wird, gilt für zehn gleiche Zeichen:
+`advance = (width of ten characters in pixels − width of one character in pixels) / 9`
 
-`Vorschub = (Pixelbreite des Zehnertexts − Pixelbreite des einzelnen Zeichens) / 9`
+Compare the widths of `AV`, `VA`, `To` and `WA` with the sum of their individual advances.
+Differences may indicate kerning, which limits the accuracy of single-character width
+tables. When measuring photos, count actual LCD pixels and account for camera scaling.
 
-Zusätzlich `AV`, `VA`, `To` und `WA` gegen die Summe der Einzelvorschübe prüfen. Abweichungen können
-Kerning anzeigen; dann reicht eine reine Tabelle pro Buchstabe nicht für jedes Wort pixelgenau.
-Bei Fotos die tatsächlichen LCD-Pixel zählen, nicht die hochskalierten Kamerapixel.
+### Minimum measurement record
 
-Minimaler Messdatensatz, z. B. als Tabelle:
+| Field | Value to record |
+| --- | --- |
+| Part number / hardware / software | For example, 5G1 920 740 C / 202 / 0310 |
+| View and row | Layout and line being measured |
+| Progress | On or off |
+| Usable row width | Physical LCD pixels |
+| Character or test string | Exact text sent |
+| Illuminated area | Width in pixels |
+| Advance | Include spacing |
+| Clipping | Characters partly or fully clipped |
 
-```text
-Teilenummer / HW / SW: 5G1 920 740 C / 202 / 0310
-Ansicht und Zeile:
-Fortschritt an/aus:
-Nutzbare Zeilenbreite in LCD-Pixeln:
-Zeichen oder Testtext:
-Breite der leuchtenden Fläche:
-Vorschub einschließlich Abstand:
-Teilweise/vollständig abgeschnittene Zeichen:
-```
-
-Mit diesen Daten kann ein eigenes Pixelprofil hinterlegt werden. Es ist in diesem Review noch
-nicht implementiert: Die Messwerte fehlen. Ein solches Profil verbessert die Entscheidung, **wann**
-und **wie weit** gescrollt wird; die Textübertragung über BAP wird dadurch nicht zu einer Animation
-mit frei steuerbaren einzelnen Pixelpositionen.
+The measurements would support a custom pixel profile. This branch still uses estimates
+because measured values are unavailable. A profile would improve decisions about **when**
+and **how far** to scroll. BAP still sends text and cannot position individual pixels for
+smooth animation.
