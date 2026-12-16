@@ -1,30 +1,34 @@
-# AAtoKombi unter Windows bauen
+# Building AAtoKombi on Windows
 
 > [!CAUTION]
-> **AM MIB UNGETESTET — OHNE ERPROBTE RETTUNGSMÖGLICHKEIT NICHT AUSPROBIEREN!**
-> Eine Startschleife kann die Bedienoberfläche und das Toolbox-Menü blockieren.
-> Sichere die Originaldateien extern. Prüfe, ob du sie auch ohne diese Menüs
-> wiederherstellen kannst. Das gilt für alle Firmwareprofile.
+> **UNTESTED ON MIB HARDWARE — DO NOT INSTALL WITHOUT VERIFIED RECOVERY.**
+> A boot loop may prevent you from opening the HMI or the toolbox menu.
+> Keep copies of the original files off the unit and verify that you can restore
+> them without either menu. This applies to every firmware profile.
 
-1. Entpacke den vollständigen Quellcode. Starte Docker Desktop mit Linux-Containern.
-2. Öffne `build.bat`. Vor der Dateiauswahl erscheint die Warnung in der Konsole und
-   bei verfügbarer Windows-Oberfläche zusätzlich in einem Dialog.
-3. Wähle die `MIBHMI.jxe` und die **originale** `libext.google.gal.receiver.so` desselben
-   Geräts und Softwarestands. Alternativ kannst du beide Dateien auf `build.bat` ziehen.
-4. Kontrolliere nach erfolgreichem Build das [Firmwareprofil](FIRMWARE.md) und die
-   wirksamen Schalter. In `dist` liegen die JAR, die gepatchte Bibliothek und die
-   Warnung `00-AAtoKombi-UNTESTED.txt`. Bei einem Fehler können dort ältere Dateien liegen.
+## Build with Docker Desktop
 
-In PowerShell kannst du die Pfade und einen optionalen Ausgabeordner angeben.
+1. Extract the complete source archive. Start Docker Desktop with Linux containers.
+2. Double-click `build.bat`. The console displays the warning before you select any
+   files. If Windows Forms is available, a dialog also displays the warning.
+3. Select `MIBHMI.jxe` and the **original** `libext.google.gal.receiver.so` from the
+   same unit and software version. You can also drag both files onto `build.bat`.
+4. After a successful build, check the [firmware profile](FIRMWARE.md) and effective
+   settings. The default `dist` folder contains the JAR, the patched library and
+   `00-AAtoKombi-UNTESTED.txt`. A failed build may leave older files in that folder.
+
+## Run from PowerShell
+
+Pass the two input paths and, optionally, an output directory.
 
 ```powershell
 .\build.bat "C:\MIB\MIBHMI.jxe" "C:\MIB\libext.google.gal.receiver.so" "C:\AA-Build"
 ```
 
-Die Automatik verwendet `HMI_PROFILE=auto`. Mit `$env:HMI_PROFILE = 'standard'`
-kannst du für die Diagnose den vollständigen Build anfordern. Danach stellt
-`$env:HMI_PROFILE = 'auto'` die automatische Auswahl wieder her.
+The default is `HMI_PROFILE=auto`. For diagnostics, set `$env:HMI_PROFILE = 'standard'`
+before building to request the full profile. Set `$env:HMI_PROFILE = 'auto'` to
+restore automatic selection.
 
-Der PC-Build installiert nichts am MIB. Die separate Toolbox kann bei der
-Aktivierung sofort Änderungen am Gerät vornehmen. Verlasse dich dort nicht auf
-einen weiteren Warndialog.
+The PC build only creates local files. The separate toolbox can start modifying
+the MIB as soon as you select the activation command. Do not expect another warning
+on the unit.

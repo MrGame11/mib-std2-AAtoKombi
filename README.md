@@ -8,10 +8,7 @@
 > and verify that you can restore them even if the HMI and toolbox menu never open.
 > A successful PC build and screenshots from earlier versions cannot establish that this branch will boot.
 >
-> **AM MIB UNGETESTET — OHNE ERPROBTE RETTUNGSMÖGLICHKEIT NICHT AUSPROBIEREN!**
-> Eine Startschleife kann auch das Toolbox-Menü blockieren. Prüfe vorab, ob du die extern
-> gesicherten Originale auch ohne Bedienoberfläche wiederherstellen kannst.
-> [Firmwarevergleich und Testgrenzen](docs/FIRMWARE.md)
+> [Check your firmware profile and the limits of testing](docs/FIRMWARE.md)
 
 Original project by: [**kkrvch**](https://github.com/kkrvch/mib-std2-kombibridge)
 
@@ -171,7 +168,7 @@ only builds the two artifacts.
 ## Firmware compatibility
 
 The default `HMI_PROFILE=auto` selects a build from your own HMI interfaces.
-See [Firmware profiles and test evidence](docs/FIRMWARE.md) (German) for
+See [Firmware profiles and test evidence](docs/FIRMWARE.md) for
 [issue #1](https://github.com/MrGame11/mib-std2-AAtoKombi/issues/1), build overrides and recovery checks.
 
 | Profile | Scope | Validation for this change |
@@ -184,6 +181,11 @@ Both older profiles leave the original AA target in place and disable AA cover a
 The scrolling, steering wheel and cancellation experiments remain on separate branches.
 The native menu shows turn instructions using the cluster's own symbols. The mod does
 not mirror a phone map. Without a usable navigation channel, directions use the media widget.
+
+For P0253T, the stock firmware contains the data structures for native arrows on MQB and PQ.
+Connecting the AA data to its older navigation services still requires a separate implementation.
+See [What to provide for a firmware check](docs/FIRMWARE.md#what-to-provide-for-a-firmware-check)
+before sharing any files.
 
 ## Patch the unit (step by step)
 

@@ -6,12 +6,6 @@ The MIB may get stuck in a restart loop, leaving the toolbox unreachable.
 Keep original files off the unit. Make sure you can restore them even
 if the HMI and the toolbox menu are unavailable. A backup alone is
 insufficient. A successful PC build does not prove the MIB will boot.
-
-!! TESTVERSION  |  AM MIB UNGETESTET  |  GEFAHR EINER STARTSCHLEIFE
-OHNE ERPROBTE RETTUNGSMÖGLICHKEIT NICHT AM MIB AUSPROBIEREN!
-Die Bedienoberfläche kann beim Start ausfallen. Dann ist eventuell auch
-das Toolbox-Menü unerreichbar. Sichere die Originaldateien extern und
-prüfe vorher, ob du sie auch ohne diese Menüs wiederherstellen kannst.
-Ein Backup allein reicht dafür nicht. Auch ein erfolgreicher Build am
-PC bestätigt nicht, dass das MIB startet.
+This warning applies to every firmware profile, including 04xx.
+The toolbox may start installation without another warning.
 ========================================================================

@@ -1,176 +1,337 @@
-# Firmwareprofile für AAtoKombi
+# AAtoKombi firmware profiles
 
 > [!CAUTION]
-> **TESTBRANCH — AUF KEINEM MIB GETESTET. GEFAHR EINER STARTSCHLEIFE.**
+> **UNTESTED ON MIB HARDWARE — BOOT LOOP RISK ON ALL FIRMWARE VERSIONS**
 >
-> **Ohne erprobte Rettungsmöglichkeit nicht am MIB ausprobieren.** Sichere die
-> Originaldateien extern. Prüfe vorab, ob du sie auch dann wiederherstellen kannst,
-> wenn die Bedienoberfläche und das Toolbox-Menü nicht mehr starten.
-> Diese Warnung gilt auch für das Profil `standard` und für 04xx.
+> **Do not try this branch on a unit without a verified way to recover it.**
+> Keep the original files off the unit. Make sure you can restore them even if
+> the HMI and the toolbox menu never open. This includes 04xx and the `standard` profile.
 
-[Issue #1](https://github.com/MrGame11/mib-std2-AAtoKombi/issues/1) beschreibt zwei verschiedene Probleme beim Bauen mit älteren MST2-Geräten. Die Firmware stellt andere Java-Schnittstellen bereit und der ARM-Compiler erzeugt eine andere Versionsanfrage für Android Auto (AA). Der Build untersucht die HMI und die GAL-Bibliothek unabhängig voneinander. Die Train-Nummer allein entscheidet über keines der beiden Ergebnisse.
+[Issue #1](https://github.com/MrGame11/mib-std2-AAtoKombi/issues/1) reports two independent
+build problems on older MST2 units. The HMI exposes different Java interfaces, and the
+ARM compiler generates different instructions for the Android Auto (AA) version request.
+The build inspects the HMI and the GAL receiver library separately. The firmware train
+alone cannot establish compatibility.
 
-## Stand und Grenzen
+## What works and what remains unverified
 
-| Eingabe | HMI-Profil | Umfang | Nachweis |
+| Input | HMI profile | AA directions on MQB and PQ | Evidence |
 | --- | --- | --- | --- |
-| Lokale 04xx-kompatible Referenz | `standard` | Bisherige AA-Integration, Medienanzeige und natives Navigationsmenü auf entsprechend codierten Geräten, MQB und PQ | Build und Hosttests. Bei gleichem Shim-Blob ist die gepatchte GAL-Bibliothek bytegleich zum bisherigen Injector. |
-| `MST2_EU_SK_ZR_P0369T`, 5Q0035864B H30 | `legacy` vorgesehen | Medienanzeige und kompatible native `navsd`-Dienste, MQB und PQ | Experimentell. ARM-Ausschnitt aus dem Issue emuliert. Java-Fallback mit gezielt reduzierter neuerer HMI getestet. Die originale 0369T-JXE und vollständige GAL-Bibliothek lagen nicht vor. |
-| `MST2_EU_SK_ZR_P0253T`, 5Q0035864A | `media` | AA-Abbiegehinweise und Musiktitel im Medienfenster, MQB und PQ. Das native Navigationsmenü bleibt bei der Serienfunktion. | Experimentell. JXE, JAR und GAL aus dem [Kommentar zu P0253T](https://github.com/MrGame11/mib-std2-AAtoKombi/issues/1#issuecomment-7311558653) verarbeitet. Beide Komponenten gebaut und auf dem Host geprüft. |
+| Local 04xx-compatible reference | `standard` | Native Navigation page on suitably equipped and coded vehicles, media widget otherwise | Build and host tests passed. With the same compiled shim, the patched GAL library is byte-for-byte identical to the previous injector's output. |
+| `MST2_EU_SK_ZR_P0369T`, 5Q0035864B H30 | `legacy` expected | Native page if the navigation APIs match and the vehicle supports it, media widget otherwise | Experimental. The ARM excerpt from the issue was emulated. Java fallback was tested with a newer HMI from which selected APIs were removed. The original P0369T JXE and complete GAL library were unavailable. |
+| `MST2_EU_SK_ZR_P0253T`, 5Q0035864A | `media` | Turn instructions and track information in the media widget only. The stock Navigation page stays under firmware control. | Experimental. Both components were built and tested on the host using the JXE, JAR and GAL from the [P0253T report](https://github.com/MrGame11/mib-std2-AAtoKombi/issues/1#issuecomment-7311558653). |
 
-Kein Profil wurde im Rahmen dieser Änderung auf einem Steuergerät, Prüfstand oder im Fahrzeug ausgeführt. Die Testbranches bleiben ungetestet am Gerät. Andere 02xx-, 03xx- oder 04xx-Stände können abweichen. Ein erfolgreicher Build belegt weder das Laden durch die QNX/J9-Laufzeit noch die Anzeige im Kombiinstrument. Für das im Issue erwähnte Canton-System ist kein Firmwarewechsel vorgesehen. Das Audiosystem selbst wurde nicht geprüft.
+None of these changes has run on a bench unit or in a car. Other 02xx, 03xx and 04xx
+builds may differ. Loading in QNX/J9 and actual cluster output still require hardware
+testing. The work requires no firmware upgrade for the Canton-equipped car in the issue.
+The audio system itself remains untested.
 
-## Wo erscheinen die Abbiegehinweise?
+## What to provide for a firmware check
 
-Das **native Navigationsfeld** ist die Seite „Navigation“ im Kombiinstrument. Das
-Kombiinstrument zeichnet dort aus einzelnen Daten wie Richtung und Entfernung seine
-eigenen Pfeile. Die **Medienseite** verwendet die Textzeilen für Titel und Interpret
-auch für Abbiegehinweise. Beide Anzeigen befinden sich im Tacho. Keines der Profile
-überträgt die Karte des Smartphones.
+**No installation is needed to collect the build inputs.** We already have the P0253T
+pair from the issue. For P0369T or another unexamined build, the most useful inputs are
+the following two original files from **one unit running one software version**.
 
-Für das native Feld müssen drei Voraussetzungen zusammenkommen.
-
-1. Das Telefon muss Navigationsdaten liefern. Die GAL-Bibliothek fordert AA-Protokoll
-   1.7 an. Diese Verbindung ist für beide Ausgabepfade dieselbe.
-2. Der Build braucht passende Java-Schnittstellen für die BAP-Navigationsfunktionen
-   (`navsd`, Funktionsgruppe 50). Diese sind in `standard` und `legacy` eingebunden.
-3. Das Fahrzeug muss für Navigation ausgestattet und codiert sein und das Kombiinstrument
-   die Navigationsdaten abfragen. Auf MQB liest `ClusterCaps` die Navigationseinstellung
-   des MIB. Auf PQ prüft `NavOutput`, ob die PQ-Funktion `ManeuverDescriptor` aktiv ist.
-   Erkennt die Software keinen nutzbaren Navigationspfad, wählt sie die Medienseite.
-   Die Erkennung bestätigt den tatsächlichen Empfang im Tacho nicht.
-
-| Softwarestand | AA im nativen Navigationsfeld | Technischer Unterschied |
+| File | Location on the unit | What it establishes |
 | --- | --- | --- |
-| 04xx-Referenz | Bei passender Ausstattung und Codierung vorgesehen | Die neuere HMI stellt die benötigten Dienste bereit. Der Build verwendet den vollständigen AA-Target und die MQB- und PQ-Navigationsfunktionen. |
-| P0369T | Im Profil `legacy` vorgesehen, für genau dieses MIB unbestätigt | Die laut Issue fehlenden Methoden betreffen unter anderem AA, Medien und Tasten. Die Serienklassen übernehmen diese Aufgaben. Die native Ausgabe setzt weiterhin kompatible Navi-Dienste voraus. |
-| P0253T | Derzeit nur Medienseite für AA | Die Original-JAR enthält `NavSDBindingFactoryAll` und `ManeuverDescriptor` für MQB und PQ. Die neueren MQB-Schnittstellen `APIFactory`, `ConfigurationService` und `NavigationService` fehlen in den erwarteten Paketen. Das Profil `media` belässt die serienmäßige Navigation unangetastet. |
+| `MIBHMI.jxe` | `/tsd/hmi/ifs/MIBHMI.jxe` | The most important input for native arrows. It contains the HMI classes for navigation, cluster configuration, BAP stages and message formats. The build converts it to `MIBHMI.jar`. |
+| `libext.google.gal.receiver.so` | `/tsd/lib/sal/gal/libext.google.gal.receiver.so` | The original AA receiver. Needed to check the protocol request, endpoint tables and the complete library build for this exact firmware. |
 
-Ein vorhandenes Werksnavi bei P0253T zeigt, dass das Fahrzeug eigene Fahrhinweise
-darstellen kann. Für Android Auto wäre eine Anbindung an die älteren BAP-Funktionen
-mit eigener Prüfung für MQB und PQ erforderlich. Ein erzwungenes `HMI_PROFILE=legacy`
-oder eine Änderung der Protokollversion allein ergänzt diese Anbindung nicht.
+In the [modified toolbox](https://github.com/MrGame11/mib-std2-pq-zr-toolbox_AAtoKombi)
+use **Customisation → Navi → Dump files (stock libgal + HMI, for building)**.
+Look in `dump/<train>/<serial>/hmi/` and `dump/<train>/<serial>/gal/` on the SD card.
+Use the dump function only. The Enable action installs the mod.
 
-Auch bei nativer Ausgabe unterscheidet sich der Umfang. MQB hat unter anderem eine
-eigene Funktion für Spurhinweise und getrennte Werte für Restzeit und Zielentfernung.
-Der PQ-Pfad fasst beide Zielwerte zusammen und enthält keine eigene AA-Spurzeile
-im Navigationsmenü. Die sichtbaren Angaben hängen von Telefon, App und Tacho ab.
+- If the toolbox gives you `tsd.mibstd2.hmi.ifs`, extract just the JXE locally with
+  `python3 tools/unpack-ifs.py /path/to/tsd.mibstd2.hmi.ifs`. A converted `MIBHMI.jar`
+  from that same JXE is enough for an initial Java API review. The full build uses the JXE.
+- If AAtoKombi is already installed, the live GAL file may be patched. The toolbox prefers
+  `libext.google.gal.receiver.so.aatokombi.bak` when present. Verify that the backup is
+  the original for the current firmware. Do not mix versions.
+- Include the exact software train, MIB part number and hardware revision, vehicle and
+  model year, cluster type (MQB or PQ if known), and whether **factory navigation already
+  shows arrows on the cluster's Navigation page**. A cropped photo of stock guidance is
+  useful. An installed factory navigation system alone does not confirm cluster support.
+- For a failed PC build, include the selected profile, the full console output and
+  `jar/build/standard.log` if present. A build log alone cannot replace the original
+  classes when investigating a new firmware interface.
+- Share firmware privately only if you have permission to do so. Keep binaries out of
+  public issues and Git. Remove serial numbers, VINs, addresses and route details from
+  reports, paths, photos and logs. A complete device backup is unnecessary.
 
-## Bauen
+## Where the directions appear
 
-Immer **beide Originaldateien aus demselben Gerät und Softwarestand** verwenden. Der normale Aufruf genügt. Die Pfade im Beispiel sind anzupassen.
+On the **Navigation page**, the cluster draws its own arrows from data such as the
+maneuver type, direction and distance. On the **Media page**, the mod uses the title and
+artist rows for turn instructions. Both are in the instrument cluster. Neither path
+mirrors the phone's map.
+
+Native arrows depend on three things.
+
+1. The phone must send navigation data. The GAL receiver requests AA protocol 1.7 for both paths.
+2. The HMI needs compatible BAP navigation functions (`navsd`, function group 50).
+   The `standard` and `legacy` builds include these functions.
+3. The vehicle must support navigation and the cluster must subscribe to the navigation data.
+   On MQB, `ClusterCaps` reads the MIB navigation setting. On PQ, `NavOutput` checks
+   whether the PQ `ManeuverDescriptor` stage is active. The reader chooses the media
+   widget if it detects no usable native path. A positive check cannot confirm that
+   the cluster actually displays a message.
+
+MQB has a separate lane function and separate values for remaining time and destination
+distance. PQ combines those two destination values and has no separate AA lane row on
+the native page. The phone, app and cluster determine which details are visible.
+See [Navigation via navsd](NAVIGATION_VIA_NAVSD.md) for individual functions.
+
+### Why P0253T still uses the media widget
+
+Both stock P0253T `NavSDBindingFactoryAll` classes create a `ManeuverDescriptor` for
+their respective stack. The stock MQB message exposes a maneuver property and PQ
+uses a maneuver array. A [compile-only check](../tests/diagnostics/NativeArrowFields.java)
+can write `mainElement` and `direction` in both message formats. It generated identical
+bytecode against the P0253T and 04xx reference JARs.
+
+The surrounding services differ. The P0253T MQB class extends `ManeuverDescriptorStage`.
+The 04xx implementation uses `Function`, `NavigationService` and a listener. P0253T lacks
+those APIs and the expected `APIFactory` and `ConfigurationService` in the newer MQB packages.
+On PQ, the older stage lacks the named getters used by this branch, including
+`getDirection()` and `getMainElement()`. The complete maneuver implementations compile
+against the 04xx reference and fail against P0253T.
+
+An adapter for the older stages would need to select the navigation path, publish
+guidance state and maneuvers, and hand control back to factory navigation when AA stops.
+This still needs development and separate MQB and PQ tests. Forcing `HMI_PROFILE=legacy`
+or changing the AA protocol cannot provide the missing integration.
+
+## Building
+
+Use **both originals from the same unit and software version**. Replace the sample paths.
 
 ```sh
-./build.sh /pfad/MIBHMI.jxe /pfad/libext.google.gal.receiver.so
+./build.sh /path/to/MIBHMI.jxe /path/to/libext.google.gal.receiver.so
 ```
 
-`HMI_PROFILE=auto` ist voreingestellt. `build.sh` reicht die Variable über Docker durch. Der Build gibt das Profil, die tatsächlich verwendeten Konstanten und die Adressen der GAL-Änderungen aus. `jar/build/profile` enthält das erfolgreiche Profil, `jar/build/Config.java` die zugehörigen Schalter. Die Quelldatei `jar/src/de/aatokombi/Config.java` bleibt unverändert. Im Fehlerfall keine eventuell noch vorhandenen Dateien aus `dist/` verwenden.
+`HMI_PROFILE=auto` is the default. The build reports the profile, effective settings
+and GAL patch locations. After success, check `jar/build/profile` and `jar/build/Config.java`.
+The source file `jar/src/de/aatokombi/Config.java` stays unchanged. After a failed build,
+do not use any files left in `dist/`.
 
-Für die Diagnose kann man einen bestimmten Pfad verlangen. `standard` zeigt die ursprünglichen Compilerfehler ohne automatischen zweiten Versuch. `legacy` setzt passende benannte Dienste voraus, `media` die älteren Audio-Zugriffe. Ein erzwungenes Profil umgeht keine ELF- oder Factory-Prüfungen.
+For diagnostics, force a profile. `standard` reports the original compiler errors without
+retrying. `legacy` requires matching named services and `media` expects the earlier audio
+accessors. ELF and factory checks still apply.
 
 ```sh
-HMI_PROFILE=standard ./build.sh /pfad/MIBHMI.jxe /pfad/libext.google.gal.receiver.so
-HMI_PROFILE=legacy ./build.sh /pfad/MIBHMI.jxe /pfad/libext.google.gal.receiver.so
+HMI_PROFILE=standard ./build.sh /path/to/MIBHMI.jxe /path/to/libext.google.gal.receiver.so
+HMI_PROFILE=legacy ./build.sh /path/to/MIBHMI.jxe /path/to/libext.google.gal.receiver.so
 ```
 
-Das Projekt nutzt das Docker-Basisimage `eclipse-temurin:8-jdk-jammy`. Die Docker-Schritte rufen die untergeordneten Skripte mit `sh` auf. Für Windows gibt es [`build.bat` und `build.ps1`](WINDOWS_BUILD.md). Beide Startwege reichen `HMI_PROFILE` an Docker weiter und zeigen die wirksame Konfiguration an.
+The Docker image uses `eclipse-temurin:8-jdk-jammy` and invokes the individual scripts
+with `sh`. On Windows, use [`build.bat` or `build.ps1`](WINDOWS_BUILD.md). Both launchers
+pass `HMI_PROFILE` to Docker and print the effective configuration.
 
-`build.sh` und `build.ps1` zeigen die [Warnung](../WARNING-UNTESTED.txt) vor dem Build und erneut nach erfolgreichem Abschluss. Im Ausgabeordner bleibt sie unter `00-AAtoKombi-UNTESTED.txt` neben den beiden Dateien erhalten. Die Warnung ist für den PC bestimmt. Das Aktivierungsmenü auf dem MIB gehört zur separaten Toolbox. Dort kann die Installation ohne erneute Warnung beginnen.
+`build.sh` and `build.ps1` display the [recovery warning](../WARNING-UNTESTED.txt)
+before starting and again after a successful build. They save it as
+`00-AAtoKombi-UNTESTED.txt` alongside the two outputs for the tester to read on the PC.
+The separate toolbox controls activation on the MIB and may begin installing without
+another warning.
 
-## Vergleich mit dem Vorschlag aus dem Issue
+## Comparison with the proposal in issue #1
 
-### Versionsanfrage
+### Version request
 
-`Controller::sendVersionRequest` baut sechs Bytes in Netzwerkreihenfolge auf. `00 01 00 01 00 07` steht für Nachricht 1 und AA 1.7. AAtoKombi benötigt 1.7 für `NavigationState`. Eine Sitzung unterhalb dieser Version liefert dem vorhandenen Parser keine AA-Navigation.
+`Controller::sendVersionRequest` constructs six bytes in network order. The sequence
+`00 01 00 01 00 07` requests message 1 and AA version 1.7. AAtoKombi uses the 1.7
+`NavigationState` messages. If the session negotiates an older version, the current
+parser receives no usable AA guidance.
 
-* Auf der 04xx-Referenz hat das letzte Byte ein eigenes `MOV` und wird direkt nach `[r0,#5]` geschrieben. Genau dieses Immediate wird weiterhin geändert.
-* Im 0369T-Ausschnitt zeigt `r1` nach `ADD r1,r0,#4` auf das letzte Feld. `STRB r3,[r1,#1]` schreibt das letzte Byte. Die Null in `r3` wird gleichzeitig für weitere Bytes benötigt. Ein Ändern der ursprünglichen Null würde den Nachrichtenkopf beschädigen.
-* Der Vorschlag im Issue ersetzt bei `+0x2c` das `ADD` durch `MOV r1,#7` und bei `+0x48` den Schreibzugriff durch `STRB r1,[r0,#5]`. Das setzt im gezeigten Ausschnitt das gewünschte Byte. `r1` enthält danach eine Zahl. Die Unschädlichkeit dieses Registerwechsels auf allen Folgepfaden ist aus dem Ausschnitt nicht belegbar. Verschobene Befehle und die direkte Variante brauchen bei dieser Lösung weitere Fälle.
-* Der neue Injector verfolgt Konstanten und Zeiger relativ zum Ergebnis von `operator new[](6)`. Er akzeptiert nur eindeutig erklärte, einmalige Schreibzugriffe auf alle sechs Bytes. Bei der geteilten Null ersetzt er die beiden letzten benachbarten Stores durch `MOV r3,#0x700` und `STRH r3,[r0,#4]`. Auf Little-Endian-ARM schreibt das ausgerichtete Halbwort `00 07`. `r1` und die Flags bleiben erhalten. Der nächste unbedingte `LDRB` muss das Hilfsregister überschreiben, ohne es als Adresse zu lesen. Die Registernummer wird aus dem Code ermittelt.
+- **04xx reference.** A dedicated `MOV` supplies the final byte, written directly to
+  `[r0,#5]`. The patch still changes just that immediate.
+- **P0369T excerpt.** After `ADD r1,r0,#4`, `r1` points to the last field.
+  `STRB r3,[r1,#1]` writes the last byte. The same zero in `r3` supplies other
+  bytes, so changing the original zero would corrupt the message header.
+- **Issue proposal.** Replace the `ADD` at `+0x2c` with `MOV r1,#7` and the store at
+  `+0x48` with `STRB r1,[r0,#5]`. This writes the desired byte in the excerpt but
+  leaves a number in `r1`. The excerpt does not show whether every subsequent path
+  can tolerate that change. A different instruction order or a direct store needs
+  separate handling.
+- **This branch.** The injector tracks constants and pointers relative to the result
+  of `operator new[](6)`. It must account for exactly one write to each of the six
+  bytes. For the shared-zero case it replaces the last two adjacent byte stores with
+  `MOV r3,#0x700` and `STRH r3,[r0,#4]`. On little-endian ARM the aligned halfword
+  writes `00 07`, preserving `r1` and the flags. The next unconditional `LDRB` must
+  overwrite the temporary register without using it as an address. The injector
+  derives the register number from the instructions.
 
-`shim/inject.py` begrenzt die Analyse auf das eindeutige ARM32-Funktionssymbol und prüft dessen Dateibereich, den Aufruf über den PLT-Eintrag für `_Znaj` und das Befehlsmuster. Unbekannte Registerverwendungen, Sprünge, doppelte Stores und abgeschnittene Sequenzen führen zum Abbruch. Die Erkennung braucht keine festen Funktionsadressen.
+The injector [`shim/inject.py`](../shim/inject.py) confines the analysis to one ARM32 function symbol.
+It checks the file range, the call through the PLT entry for `_Znaj` and the instruction
+sequence. Unexpected register use, branches, duplicate stores or truncated sequences
+stop the build. The search needs no fixed function addresses.
 
-Zusätzlich prüft der Injector die beiden 40-Byte-Tabellen für `NavigationStatusEndpoint` und `MediaPlaybackStatusEndpoint` mit dem erwarteten `routeMessage`-Eintrag bei `+0x1c`. Er übersetzt die Adresse der dynamischen Relokationen über `PT_LOAD`. Der zusätzliche Programmeintrag darf wie bisher den Bereich der GNU-Build-ID nutzen oder in freiem Platz liegen. Andere überlappende Sektionen werden abgelehnt. Die automatische Suche der Aufrufe für Initialisierung und Abschaltung bleibt erhalten. Diese Prüfungen decken nur Teile des C++-Layouts ab. Empfänger, Rückrufe, Timer und Sitzungswechsel müssen am Gerät bestätigt werden.
+It also checks the two 40-byte virtual function tables for `NavigationStatusEndpoint`
+and `MediaPlaybackStatusEndpoint`, including the `routeMessage` entry at `+0x1c`.
+It maps the address of the dynamic relocations through `PT_LOAD`. The extra program
+header can occupy the GNU build ID area or unused space. Other overlapping sections
+are rejected. The initialization and shutdown call sites are still located automatically.
+These checks cover only part of the C++ layout. The receiver, callbacks, timers and
+session transitions still need testing on hardware.
 
-### Java und BAP
+### Java and BAP
 
-Der Bericht nennt Anpassungen an `AndroidAutoTarget`, `CurrentStationInfo` und `MfaViewKeys`, einen Ersatz für die Tasteninstanz und `MFA_UP_DOWN_SWITCH=false`. Ein vollständiger Java-Diff fehlt. Der Compilerbericht für P0253T zeigt zusätzlich fehlende ExBox- und DSI-Schnittstellen sowie umbenannte BAP-Zugriffe. Das Deaktivieren einer Funktion allein beseitigt die fehlenden Symbole beim Kompilieren nicht.
+The issue describes changes to `AndroidAutoTarget`, `CurrentStationInfo` and
+`MfaViewKeys`, a stub for the key panel instance lookup and `MFA_UP_DOWN_SWITCH=false`.
+It contains no complete Java diff. The P0253T compiler log also reports missing ExBox
+and DSI interfaces and renamed BAP accessors. Disabling a feature can still leave
+references that the compiler must resolve.
 
-1. `auto` erkennt die alte `DSIAndroidAuto` ohne `DSIAndroidAuto2` und wählt `media`. Sonst kompiliert es zuerst die vollständigen Klassen. Nur bei passenden JDK-8-Diagnosen in ersetzbaren Klassen versucht es `legacy`. Die erste Diagnose bleibt in `jar/build/standard.log`. Andere Fehler brechen den Build ab.
-2. `standard` behält die bisherigen Klassen für Android Auto, Audio und Navigation. Die Texte und der aktive Audio-Baustein liegen jetzt pro BAP-Stack in `StationDisplay`. `AANavReader` übergibt die Wahl des Ausgabepfads und die Aktualisierung der Navigationsfunktionen an `NavOutput`. Cover werden über `ShmemMediaReader.CoverArt` an den vollständigen AA-Target weitergereicht.
-3. `legacy` und `media` verwenden den AA-Target, `CurrentStationInfo` und `CurrentStationHandle` der Firmware. `jar/compat/GenerateFactories.java` liest mit dem ASM von JDK 8 die einfachen Fabrikmethoden beider `AudioSDBindingFactoryAll` aus der eigenen JAR. Es erzeugt Java-Quelltext für deren Bindungen. Nur `createNewCurrentStationInfoStage` erzeugt die neue Unterklasse `AAStationInfo`. Die geprüften Eingaben enthalten 38 MQB- und 18 PQ-Bindungen. Komplexe oder uneindeutige Fabriken werden abgelehnt. Weder der Generator noch konvertierte JXE-Methodenkörper werden in die Mod-JAR übernommen.
-4. `AAStationInfo.init` ruft die Originalinitialisierung auf. `LegacyReaders` startet die gemeinsam genutzten Timer für `/dev/shmem/aa_nav` und `/dev/shmem/aa_media`. Nach einem fehlgeschlagenen Timerstart ist ein weiterer Versuch bei der nächsten Initialisierung möglich. Nur für Audiokomponente 6, Verbindung 3 (AA) und vorhandenen Inhalt sendet `process` den eigenen Status. Andere Quellen und Fehler gehen an die Originalmethode. `uninitialize` entfernt die aktive Instanz. Gerätespezifische Fabriken mit eigenen Überschreibungen, die Ereignisreihenfolge und die Verarbeitung der Statusmeldungen durch die Firmware sind noch am Gerät zu prüfen.
-5. `legacy` verwendet die benannten MQB-Dienste und PQ-Zugriffe. `media` erkennt umbenannte geschützte Methoden anhand der Datenspeicherschlüssel 1470 und 2910004 sowie der Rückgabetypen von Status und Delegate. Der Generator berücksichtigt die Bytefolge großer JXE-Konstanten und ruft auf dem Gerät die Originalmethoden auf. Bei Mehrdeutigkeit bricht er ab.
+1. `auto` selects `media` when it finds the original `DSIAndroidAuto` without
+   `DSIAndroidAuto2`. Otherwise it compiles the full classes first. It retries with
+   `legacy` only for recognized JDK 8 diagnostics in classes that profile replaces.
+   The first attempt's diagnostics remain in `jar/build/standard.log`. Other errors
+   stop the build.
+2. `standard` keeps the existing Android Auto, audio and navigation classes.
+   `StationDisplay` holds the text and active audio stage for each BAP stack.
+   `AANavReader` delegates output selection and navigation updates to `NavOutput`.
+   `ShmemMediaReader.CoverArt` passes covers to the full AA target.
+3. `legacy` and `media` use the firmware's AA target, `CurrentStationInfo` and
+   `CurrentStationHandle`. [`jar/compat/GenerateFactories.java`](../jar/compat/GenerateFactories.java)
+   uses JDK 8's ASM to inspect the simple factory methods in each stack's
+   `AudioSDBindingFactoryAll` and generate Java source for its bindings. Only
+   `createNewCurrentStationInfoStage` creates the new `AAStationInfo` subclass.
+   The checked inputs have 38 MQB and 18 PQ bindings. The tool rejects complex or
+   ambiguous factories. The mod JAR excludes the generator and converted JXE method bodies.
+4. `AAStationInfo.init` calls the stock initializer. `LegacyReaders` starts shared
+   timers for `/dev/shmem/aa_nav` and `/dev/shmem/aa_media`. If a timer fails to
+   start, the next initialization can retry. `process` sends a custom status only
+   for audio component 6, connection 3 (AA) and available content. Other sources
+   and errors go to the original method. `uninitialize` detaches the active instance.
+   Unit-specific factory overrides, event ordering and firmware handling of status
+   messages need hardware validation.
+5. `legacy` uses named MQB services and PQ accessors. `media` identifies renamed
+   protected methods by data pool keys 1470 and 2910004 and by the return types of
+   the status and delegate methods. The generator accounts for the byte order of
+   large JXE constants and calls the original methods on the unit. Ambiguity stops
+   generation.
 
-| Funktion | `standard` | `legacy` | `media` |
+| Feature | `standard` | `legacy` | `media` |
 | --- | --- | --- | --- |
-| Titel und Navigation im Medienfenster | je nach Codierung und Konfiguration | je nach Codierung und Konfiguration | einziger AA-Ausgabepfad |
-| Natives AA-Navigationsmenü | bei passender Codierung | bei passender Codierung und API | aus |
-| Cover aus AA | konfigurierbar | aus | aus |
-| Unterdrückung des serienmäßigen Navi-Hinweises | konfigurierbar | konfigurierbar | aus |
-| Zusätzliche Tasten- und Abbruchtests der Testbranches | branchabhängig | aus | aus |
+| Track and guidance in the media widget | Depends on coding and settings | Depends on coding and settings | Only AA output path |
+| AA guidance on the native Navigation page | Requires suitable equipment and coding | Also requires compatible services | Disabled |
+| AA album art | Configurable | Disabled | Disabled |
+| Suppress the stock active-navigation placeholder | Configurable | Configurable | Disabled |
+| Extra wheel controls and cancellation experiments | Separate test branches only | Disabled | Disabled |
 
-Die bisherigen Java-1.3-Klassendateien (Version 47) bleiben das Ziel. Der Standardbuild entfernt den Compiler-Platzhalter `org/dsi/ifc/androidauto2/Constants` vor dem Packen. Die älteren Profile kompilieren ohne ihn. `NavigationHandler` hält die beiden Fokuswerte 1 und 2 lokal, damit auch die Konstantentabellen der gemeinsamen Leser keine Verweise auf `androidauto2` enthalten. Der alternative `NavOutput` für `media` verhindert Verweise auf die neueren Navigationsdienste.
+The target is Java 1.3 class files (version 47). The standard build removes the
+`org/dsi/ifc/androidauto2/Constants` compile stub before packaging. The older profiles
+compile without it. `NavigationHandler` keeps the two focus values 1 and 2 locally so the
+shared readers' constant pools contain no references to `androidauto2`. The alternate
+[media output](../jar/compat/media/NavOutput.java) avoids the newer navigation services.
 
 ## Branches
 
-Der veröffentlichte Testbranch `test/firmware-03xx-02xx` basiert auf `main` und dem
-Kompatibilitäts-Commit `7175b54`. Aus den beiden bisherigen Testbranches stammen
-die Windows-Startskripte und die Regeln für Zeilenenden. Lauftext, Tastenumschaltung
-und Abbruchtest bleiben separat. Die Tabelle dokumentiert die drei lokalen Stände
-aus der ursprünglichen Kompatibilitätsprüfung.
+The published `test/firmware-03xx-02xx` branch is based on `main` and compatibility
+commit `7175b54`. The two earlier test branches supplied the Windows launchers and line
+ending rules. The scrolling, wheel selection and cancellation experiments remain
+separate. The table records the local branches used in the original comparison.
 
-| Grundlage | Lokaler Stand mit der Änderung | Besonderheiten |
+| Starting point | Local compatibility branch | Scope |
 | --- | --- | --- |
-| `main` bei `1d36ae3` | `work` | Behält den Funktionsumfang von main. |
-| `test/scrolling-live-progress` bei `40e0d89` | `compat/scrolling-live-progress` | Lauftext und LIVE-Anzeige bleiben erhalten. Nur `standard` ersetzt `DedicatedAudioControl` für die Tastensteuerung. |
-| `test/mfa-up-down-forced-media` bei `a48d066` | `compat/mfa-up-down-forced-media` | Lauftext und LIVE-Anzeige bleiben erhalten. Nur `standard` enthält `MfaViewKeys`, `RGActDeact` und `NativeNavigationFocus`. `TEST_FORCE_MEDIA_NAVIGATION` bleibt in der Ausgangskonfiguration `false`. |
+| `main` at `1d36ae3` | `work` | Preserves the features of main. |
+| `test/scrolling-live-progress` at `40e0d89` | `compat/scrolling-live-progress` | Keeps scrolling and the LIVE indicator. Only `standard` replaces `DedicatedAudioControl` for wheel selection. |
+| `test/mfa-up-down-forced-media` at `a48d066` | `compat/mfa-up-down-forced-media` | Keeps scrolling and the LIVE indicator. Only `standard` includes `MfaViewKeys`, `RGActDeact` and `NativeNavigationFocus`. The original default for `TEST_FORCE_MEDIA_NAVIGATION` is `false`. |
 
-Der zweite Testbranch enthält die Lauftextänderungen des ersten. Beide sind separat portiert. Beim MFA-Testbranch entkoppelt eine optionale Rückruffunktion die Abbruchprüfung vom Leser. In beiden älteren Profilen entfallen der Tasteneingriff, der experimentelle Navigationsabbruch und zugehörige Diagnoseausgaben. Die bisherigen branchspezifischen Standardwerte bleiben für `standard` erhalten.
+The MFA branch includes the scrolling changes from the first test branch. Both were
+ported separately. In the MFA port an optional callback separates cancellation polling
+from the reader. Both older profiles omit key interception, experimental cancellation
+and their diagnostics. `standard` retains each branch's original defaults.
 
-## Tests und Reproduktion
+## Host tests and reproduction
 
-Für `test/firmware-03xx-02xx` wurden unter Linux sowohl `build.sh` als auch der
-Kommandozeilenaufruf von `build.ps1` mit PowerShell 7.4 und Docker geprüft. Bei
-P0253T und der 04xx-Referenz stimmten die Java-Klassen und die gepatchte Bibliothek
-mit den vor der Warnung getesteten Ergebnissen überein. Geprüft wurden auch die
-Warnung vor der Eingabeprüfung, die Wiederholung am Ende und die Textdatei im
-Ausgabeordner. Der Doppelklick, der Dialog und Docker Desktop unter Windows
-wurden nicht auf einem Windows-PC ausgeführt.
+### Optional native arrow field check
 
-Die drei Branches wurden jeweils mit der 04xx-kompatiblen Referenz, einer künstlich reduzierten HMI und der P0253T-HMI gebaut. Alle neun Kombinationen bestanden die Mapping-, Paket- und Anzeigetests. Die Hosttests prüfen die erzeugten Klassen mit API-Ersatzklassen und aufzeichnenden BAP-Zeichenketten. Sie prüfen unter anderem MQB mit vier und PQ mit drei Zeilen, Titel und Interpret, aktive Route, das Ende der Anzeige sowie die Bindung der beiden Unterklassen. Bei einem fehlgeschlagenen Dienstzugriff prüfen sie den Rückweg zur Serienmethode. Sie prüfen außerdem das Abmelden der aktiven Instanz, die wirksamen Schalter und das Fehlen von Verweisen auf `androidauto2` in den älteren Profilen. Die serienmäßigen JXE-Methoden werden auf dem PC nicht ausgeführt.
-
-Für die Java-Tests im Projektstamm JDK 8 verwenden. `MIBHMI` muss für Build und Tests auf dieselbe Datei zeigen.
+With a converted `MIBHMI.jar` and JDK 8, run the following from the repository root.
+This compiles only the assignments to the MQB and PQ message fields. It runs no
+firmware code, sends nothing to the cluster and is excluded from the deployable JAR.
+A successful compile leaves service integration and on-device rendering unverified.
 
 ```sh
-export MIBHMI=/absoluter/pfad/MIBHMI.jar
+mkdir -p jar/build/arrow-check
+javac -source 1.3 -target 1.3 -nowarn -cp jar/lib/MIBHMI.jar \
+  -d jar/build/arrow-check tests/diagnostics/NativeArrowFields.java
+```
+
+### Build and display tests
+
+The firmware branch was checked on Linux using `build.sh` and the command-line
+`build.ps1` launcher with PowerShell 7.4 and Docker. For P0253T and the 04xx reference,
+the generated Java classes and patched library matched the outputs tested before
+adding the warnings. Checks covered the warning before input validation, the repeated
+warning at the end and the copy in the output directory. Windows double-click launch,
+the Windows dialog and Docker Desktop on Windows remain untested.
+
+The three local compatibility branches were built with the 04xx reference, a
+deliberately reduced HMI and the P0253T HMI. All nine combinations passed mapping,
+packaging and display tests. Host tests use API stubs and recording BAP strings.
+They cover four rows on MQB and three on PQ, track title and artist, active guidance,
+clearing the display and binding the two subclasses. They check fallback after a failed
+service call, detaching the active instance, the effective switches and the absence of
+`androidauto2` references in the older profiles. The host never executes stock JXE methods.
+
+Run the Java tests from the project root using JDK 8. Use the same `MIBHMI` path for the
+build and the tests.
+
+```sh
+export MIBHMI=/absolute/path/to/MIBHMI.jar
 ./jar/build.sh
 ./tests/jar/run.sh
 ./tests/compat/run.sh
 ```
 
-`python3 tests/compat/test_profiles.py -v` verwendet eine **standardfähige** JAR als Eingabe und legt temporäre Testkopien an. Es entfernt ExBox-Klassen und ändert Namen neuerer Medien-, DAB- und Tastenmethoden. Es prüft die automatische Auswahl, den erzwungenen Standardbuild, eine unbekannte Factory und einen unabhängigen Java-Fehler. Das ist eine Simulation von API-Unterschieden. Auf den Testbranches gibt es zusätzlich `./tests/text/run.sh`. Die jeweiligen Routing-, Tasten- und Abbruchtests in `tests/jar/run.sh` laufen für `standard`. Die Diagnose des MFA-Abbruchs benötigt ein beschreibbares `/dev/shmem` im Testsystem.
+`python3 tests/compat/test_profiles.py -v` needs a JAR that supports `standard`.
+It creates temporary copies, removes ExBox classes and renames newer media, DAB and
+key methods. It checks automatic selection, a forced standard build, an unknown factory
+and an unrelated Java error. This simulates API differences. On the separate scrolling
+and MFA branches, `./tests/text/run.sh` adds text tests. The relevant routing, key and
+cancellation tests in `tests/jar/run.sh` run under `standard`. The MFA cancellation
+diagnostics require writable `/dev/shmem` on the test host.
 
-Für die nativen Tests werden Python 3 mit `pyelftools` und ein C++-Compiler mit AddressSanitizer und UndefinedBehaviorSanitizer benötigt. Mit `unicorn` führt der Protokolltest zusätzlich die ARM-Befehle aus.
+### Native tests
+
+Use Python 3 with `pyelftools` and a C++ compiler with AddressSanitizer and
+UndefinedBehaviorSanitizer. Installing `unicorn` also enables ARM instruction emulation.
 
 ```sh
 python3 tests/shim/test_protocol.py -v
-python3 tests/shim/test_libgal.py /pfad/libext.google.gal.receiver.so
+python3 tests/shim/test_libgal.py /path/to/libext.google.gal.receiver.so
 CXX=g++ ./tests/shim/run.sh
 ```
 
-Die ARM-Emulation prüfte beide Varianten für 0, 7 und 255 einschließlich Nachbarbytes, Registern und Flags. Die Bibliothekstests prüfen auch veränderte Tabellen, eine überlappende Sektion und einen unbekannten Allokationsaufruf in Speicherkopien. Die nativen Parser- und Fuzztests liefen mit beiden Sanitizern.
+ARM emulation covered both variants for minor values 0, 7 and 255, including
+surrounding bytes, registers and flags. Library tests also alter tables, overlap a
+section and change the allocation call in memory. Parser and fuzz tests ran under both
+sanitizers.
 
-| Referenz | SHA-256-Anfang der HMI-JAR / GAL | Beobachtete Datei-Offsets der Protokolländerung | Init / Shutdown |
+| Reference | SHA-256 prefixes of HMI JAR / GAL | Observed version patch offsets | Init / shutdown |
 | --- | --- | --- | --- |
-| Lokale 04xx-kompatible Eingaben | `76b115b12593` / `ecae1648c802` | `0x7314c`, 1.3 → 1.7 | `0x746f8` / `0x74604` |
-| P0253T aus dem Issue | `171536b9a6e7` / `1e327e8cffb7` | `0x5e64c` und `0x5e650`, 1.0 → 1.7 | `0x67890` / `0x6779c` |
+| Local 04xx-compatible inputs | `76b115b12593` / `ecae1648c802` | `0x7314c`, 1.3 → 1.7 | `0x746f8` / `0x74604` |
+| P0253T from the issue | `171536b9a6e7` / `1e327e8cffb7` | `0x5e64c` and `0x5e650`, 1.0 → 1.7 | `0x67890` / `0x6779c` |
 
-Die Docker-Pipeline wurde für alle drei Branches mit den Eingaben für P0253T und der lokalen 04xx-Referenz geprüft. Für die Referenz wurde die bereits konvertierte JAR der identischen JXE verwendet. Die P0253T-JXE (`d29a0ce4b914…`) wurde mit `jxe2jar` konvertiert. Alle 14.134 Archivpfade und CRCs stimmen mit der angehängten JAR überein. Die Offsets dienen der Nachvollziehbarkeit und können sich schon bei anderen Auszügen desselben Softwarestands verschieben. Firmware, abgeleitete JARs und gepatchte Bibliotheken gehören nicht ins Repository.
+All three local ports passed the Docker build with P0253T and the local 04xx reference.
+The reference used a previously converted JAR from the identical JXE. Converting the
+P0253T JXE (`d29a0ce4b914…`) with `jxe2jar` produced the same 14,134 paths and CRCs as
+the attached JAR. The offsets document these specific inputs and may shift even between
+dumps of the same version. Keep firmware, derived JARs and patched libraries out of Git.
 
-## Noch ausstehender Gerätetest
+## Hardware checks still needed
 
-1. Für 0369T zuerst den vollständigen Build mit der eigenen JXE und der originalen GAL-Bibliothek wiederholen. Profil, Diagnose und automatisch gefundene Änderungen kontrollieren. Bei einer Abweichung die Originaldateien beibehalten.
-2. Originaldateien sichern und den [Rückweg](INSTALL_FTP_TELNET.md) vor dem ersten Start sicherstellen. Zuerst auf einem Prüfstand mit Wiederherstellungszugang testen. JAR und GAL immer als zusammengehöriges Paar behandeln.
-3. HMI-Start, Radio, Bluetooth, Seriennavigation und Audio vor und nach einer AA-Sitzung vergleichen. Während der Sitzung `/dev/shmem/aa_nav`, `/dev/shmem/aa_media` und `/dev/shmem/aatokombi.log` prüfen. Titelfolge, Route, Neuberechnung, Routenende, Trennen und erneutes Verbinden abdecken.
-4. MQB und PQ getrennt prüfen. Auf einem Gerät mit passender Codierung die native Navigation für `standard` und `legacy` prüfen. Für `media` die Hinweise im Medienfenster und die unveränderte Seriennavigation prüfen. Bei Start- oder Anzeigeproblemen die Modifikation deaktivieren und beide Originale wiederherstellen.
+1. For P0369T, first run a complete PC build with the original JXE and GAL. Review the
+   profile, diagnostics and automatic patch locations. If they differ from expectations,
+   leave the unit unchanged.
+2. Back up the originals and verify [recovery access](INSTALL_FTP_TELNET.md) before the
+   first start. Test on a recoverable bench unit first. Keep each JAR and library pair together.
+3. Compare HMI startup, radio, Bluetooth, factory navigation and audio before and after
+   an AA session. Check `/dev/shmem/aa_nav`, `/dev/shmem/aa_media` and
+   `/dev/shmem/aatokombi.log` during the session. Test changing tracks, starting a route,
+   rerouting, ending guidance, disconnecting and reconnecting.
+4. Check MQB and PQ separately. On a properly configured unit, check native navigation
+   under `standard` and `legacy`. Under `media`, check the media widget and confirm
+   factory navigation still works. If startup or display problems occur, disable the
+   mod and restore the originals using the recovery method verified beforehand.

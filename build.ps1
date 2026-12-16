@@ -49,7 +49,7 @@ try {
         try {
             Add-Type -AssemblyName System.Windows.Forms
             [void][System.Windows.Forms.MessageBox]::Show(
-                $warningText, 'AAtoKombi - UNTESTED / UNGETESTET',
+                $warningText, 'AAtoKombi - UNTESTED ON MIB HARDWARE - BOOT LOOP RISK',
                 [System.Windows.Forms.MessageBoxButtons]::OK,
                 [System.Windows.Forms.MessageBoxIcon]::Warning)
         } catch {

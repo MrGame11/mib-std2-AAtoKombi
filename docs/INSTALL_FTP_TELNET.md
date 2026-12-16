@@ -6,7 +6,6 @@
 > you can restore this unit from off-unit backups even if those services never start.
 > Current FTP or Telnet access alone does not establish this.
 >
-> **AM MIB UNGETESTET — OHNE ERPROBTE RETTUNGSMÖGLICHKEIT NICHT AUSPROBIEREN!**
 > [Firmware profiles and validation limits](FIRMWARE.md)
 
 Build the two artifacts from files pulled off the unit, then deploy them over FTP + Telnet only.
@@ -58,8 +57,9 @@ disabled feature leaves no bytecode behind — you must rebuild the jar after ch
 Notes:
 - If you already installed the mod once, the GAL path above now holds the *patched* GAL — pull the
   stock backup instead: `.../libext.google.gal.receiver.so.aatokombi.bak`.
-- If `jar/lib/MIBHMI.jar` is already cached for this firmware (`build.sh` caches it keyed on the
-  `.jxe` hash), you can skip the `MIBHMI.jxe` download and only pull the GAL.
+- `build.sh` and `build.ps1` check the hash of the original `.jxe` to validate the cached
+  `jar/lib/MIBHMI.jar`. If you already have the exact `MIBHMI.jxe` from this unit and software
+  version, you can reuse your local copy.
 - If `/tsd/hmi/ifs/MIBHMI.jxe` isn't served over FTP, dump the HMI image via the toolbox
   (`dump_hmi.sh` → `tsd.mibstd2.hmi.ifs`) and extract it with `tools/unpack-ifs.py`.
 
