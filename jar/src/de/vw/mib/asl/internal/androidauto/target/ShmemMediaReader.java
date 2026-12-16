@@ -2,7 +2,7 @@ package de.vw.mib.asl.internal.androidauto.target;
 
 import de.aatokombi.Config;
 import de.adi961.miblogger.MIBLogger;
-import de.vw.mib.bap.mqbab2.audiosd.functions.CurrentStationInfo;
+import de.vw.mib.bap.mqbab2.audiosd.functions.StationDisplay;
 import de.vw.mib.asl.framework.internal.framework.ServiceManager;
 import de.vw.mib.timer.Timer;
 
@@ -12,7 +12,7 @@ import java.io.FileReader;
 /**
  * Reads the Android Auto now-playing track from /dev/shmem/aa_media (written by the patched GAL
  * receiver / navshim MediaPlaybackStatusEndpoint, see work/shim/) and shows it on the cluster's
- * media widget via {@link CurrentStationInfo}. Gated by {@link Config#SHOW_MEDIA}.
+ * media widget via {@link StationDisplay}. Gated by {@link Config#SHOW_MEDIA}.
  *
  * IPC line (the shim rewrites the whole line, O_TRUNC):
  *   seq &lt;Song&gt;\t&lt;Artist&gt;\t&lt;Album&gt;\t&lt;posSec&gt;\t&lt;durSec&gt;
@@ -38,27 +38,34 @@ public class ShmemMediaReader implements Runnable {
     private long lastSession = -1L;   // AA session epoch from the shim; change => phone reconnected
     // AID cover art: the shim's coverSeq starts at 0; -2 forces a first applyCoverArt on the
     // first metadata event. The target is used only for the (AID-only) cover push — the
-    // now-playing text still sinks to CurrentStationInfo below, unchanged.
-    private final AndroidAutoTarget target;
+    // now-playing text still sinks to StationDisplay below, unchanged.
+    public interface CoverArt {
+        void applyCoverArt(int length);
+    }
+
+    private final CoverArt target;
     private long lastCoverSeq = -2L;
 
-    public ShmemMediaReader(AndroidAutoTarget target) {
+    public ShmemMediaReader(CoverArt target) {
         this.target = target;
     }
 
     /** Create and start the repeating poll timer on the framework timer thread. */
-    public void start() {
+    public boolean start() {
         if (!Config.SHOW_MEDIA) {
-            return; // now-playing feature disabled
+            return false; // now-playing feature disabled
         }
+        boolean polling = false;
         try {
             this.timer = ServiceManager.timerManager.createTimer(
                     "AATOKOMBI_MEDIA_POLL", POLL_MS, true, this, Timer.TIMER_THREAD_INVOKER);
             this.timer.start();
+            polling = true;
             MIBLogger.getInstance().info("ShmemMediaReader timer started, polling " + PATH);
         } catch (Throwable t) {
             MIBLogger.getInstance().error("ShmemMediaReader timer start failed: " + t);
         }
+        return polling;
     }
 
     /** Called by the framework timer every POLL_MS. Must never throw. */
@@ -136,12 +143,12 @@ public class ShmemMediaReader implements Runnable {
                     + " pos=" + posSec + " dur=" + durSec);
         }
 
-        CurrentStationInfo.mediaTitle = song;
-        CurrentStationInfo.mediaArtist = artist;
-        CurrentStationInfo.mediaAlbum = album;
-        CurrentStationInfo.mediaPosSec = posSec;
-        CurrentStationInfo.mediaDurSec = durSec;
-        CurrentStationInfo.pokeNav();
+        StationDisplay.mediaTitle = song;
+        StationDisplay.mediaArtist = artist;
+        StationDisplay.mediaAlbum = album;
+        StationDisplay.mediaPosSec = posSec;
+        StationDisplay.mediaDurSec = durSec;
+        StationDisplay.pokeNav();
 
         // Cover art (AID only): fields 5=coverSeq, 6=coverLen (appended after pos/dur by the shim).
         // coverSeq advances on every metadata event (track switch); re-evaluate the cover only then,
@@ -203,7 +210,7 @@ public class ShmemMediaReader implements Runnable {
     // Backstop for a hard yank with no teardown call (connected=0 and session change clear promptly
     // in processOnce): fires only when the connected flag is stuck at 1 past AA_STALE_BACKSTOP_MS.
     private void maybeClearStale() {
-        if (CurrentStationInfo.mediaTitle == null) {
+        if (StationDisplay.mediaTitle == null) {
             return; // nothing shown
         }
         if (System.currentTimeMillis() - lastSeqChangeMs > Config.AA_STALE_BACKSTOP_MS) {
@@ -213,15 +220,15 @@ public class ShmemMediaReader implements Runnable {
 
     /** Clear the now-playing override (and the AID cover) when playback stops / the phone disconnects. */
     private void clearNowPlaying() {
-        if (CurrentStationInfo.mediaTitle == null) {
+        if (StationDisplay.mediaTitle == null) {
             return; // already clear
         }
-        CurrentStationInfo.mediaTitle = null;
-        CurrentStationInfo.mediaArtist = null;
-        CurrentStationInfo.mediaAlbum = null;
-        CurrentStationInfo.mediaPosSec = 0;
-        CurrentStationInfo.mediaDurSec = 0;
-        CurrentStationInfo.pokeNav();
+        StationDisplay.mediaTitle = null;
+        StationDisplay.mediaArtist = null;
+        StationDisplay.mediaAlbum = null;
+        StationDisplay.mediaPosSec = 0;
+        StationDisplay.mediaDurSec = 0;
+        StationDisplay.pokeNav();
         if (Config.SHOW_COVER_ART && target != null) {
             try { target.applyCoverArt(0); } catch (Throwable t) {}
             lastCoverSeq = -2L;

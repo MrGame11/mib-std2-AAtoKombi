@@ -16,7 +16,7 @@
 # Per-firmware addresses are AUTO-RESOLVED:
 #   inject.py reads the target libgal's own .dynsym / relocations / .plt and the BL site in
 #   GalReceiver::init, and bakes the right absolute addresses into the blob's .galrefs slots.
-#   So the SAME shim sources work against any STD2 libgal build — no manual address editing.
+#   Requires compatible endpoint layouts and a recognised version request (docs/FIRMWARE.md).
 #   (If the BL auto-locator ever fails on an exotic build, pass --bl-offset 0xNNNN to inject.py.)
 #
 # Usage:   ./build.sh /path/to/libext.google.gal.receiver.so
@@ -31,8 +31,7 @@ LLD="${LLD:-ld.lld}"
 
 # We always advertise AA protocol 1.7 — the phone then sends NavigationState (manoeuvres, lane
 # guidance, destination distance and travel time) and stops sending the legacy turn events, which the
-# shim no longer parses at all. The firmware's original 1.3 is not a build option any more; it is a
-# `git revert` away if it is ever needed again.
+# shim no longer parses at all. The original protocol may be 1.0 or 1.3.
 AA_PROTOCOL_MINOR=7
 
 FLAGS="-target armv7-none-eabi -marm -mfloat-abi=soft -ffreestanding -nostdlib \

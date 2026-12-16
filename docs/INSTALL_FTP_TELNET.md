@@ -1,5 +1,8 @@
 # AAtoKombi install via FTP + Telnet
 
+> Check the [firmware profile and validation limits](FIRMWARE.md) and arrange recovery
+> before deployment. Both files must come from the same successful build for this unit.
+
 Build the two artifacts from files pulled off the unit, then deploy them over FTP + Telnet only.
 
 **Prerequisites:** `curl`, Docker, and a unit reachable on the network. Replace `{UNIT_IP}`

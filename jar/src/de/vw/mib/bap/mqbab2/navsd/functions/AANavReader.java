@@ -4,9 +4,8 @@ import de.aatokombi.Config;
 import de.adi961.miblogger.MIBLogger;
 import de.vw.mib.asl.framework.internal.framework.ServiceManager;
 import de.vw.mib.asl.internal.androidauto.target.NavigationHandler;
-import de.vw.mib.bap.mqbab2.audiosd.functions.CurrentStationInfo;
+import de.vw.mib.bap.mqbab2.audiosd.functions.StationDisplay;
 import de.vw.mib.timer.Timer;
-import org.dsi.ifc.androidauto2.Constants;
 
 import java.io.BufferedReader;
 import java.io.FileReader;
@@ -20,13 +19,13 @@ import java.util.StringTokenizer;
  * {@link ClusterCaps}:
  *   nav-capable cluster (Amundsen) -> the real cluster Navigation menu, via NavState + the navsd
  *                                     BAP function shadows (poke -> process -> BAP send);
- *   non-nav cluster     (Bolero)   -> the media now-playing widget, via {@link CurrentStationInfo}.
+ *   non-nav cluster     (Bolero)   -> the media now-playing widget, via {@link StationDisplay}.
  *
  * Parses the file once, so there is a single source of truth and a single staleness owner.
  *
  * Runs on a REPEATING framework timer (TimerManager + TIMER_THREAD_INVOKER) so the BAP send /
- * CurrentStationInfo refresh happen on the framework-managed thread the stock timers use, not a
- * foreign thread. Started once from AndroidAutoTarget (which exists on every AA-capable unit), so it
+ * StationDisplay refresh happen on the framework-managed thread the stock timers use, not a
+ * foreign thread. Started from AndroidAutoTarget or the compatibility audio stage, so it
  * does not depend on whether the navsd shadows were constructed.
  *
  * IPC line 1 (the shim rewrites the whole file on each event, O_TRUNC):
@@ -139,7 +138,7 @@ public final class AANavReader implements Runnable {
         // seq), so this must be checked BEFORE the frozen-seq branch.
         if (connected == 0) {
             if (lastStatus == 1 && handler != null) {
-                try { handler.navigationFocus(Constants.NAVFOCUS_NATIVE); } catch (Throwable t) {}
+                try { handler.navigationFocus(NavigationHandler.NAVFOCUS_NATIVE); } catch (Throwable t) {}
             }
             lastStatus = -1;   // non-active sentinel: forces a PROJECTED re-grab when guidance resumes
             lastSeq = seq;
@@ -177,7 +176,7 @@ public final class AANavReader implements Runnable {
         int norm = guiding ? 1 : status;
         if (!guiding) {
             if (norm != lastStatus && handler != null) {
-                try { handler.navigationFocus(Constants.NAVFOCUS_NATIVE); } catch (Throwable t) {}
+                try { handler.navigationFocus(NavigationHandler.NAVFOCUS_NATIVE); } catch (Throwable t) {}
             }
             lastStatus = norm;
             clearActive();
@@ -196,19 +195,14 @@ public final class AANavReader implements Runnable {
             publishNavsd(event, side, angle, number, streetFor(rerouting, road), dist, time);
         } else {
             if (statusEdge && handler != null) {
-                try { handler.navigationFocus(Constants.NAVFOCUS_PROJECTED); } catch (Throwable t) {}
+                try { handler.navigationFocus(NavigationHandler.NAVFOCUS_PROJECTED); } catch (Throwable t) {}
             }
             publishMedia(event, side, number, streetFor(rerouting, road), dist, distText);
         }
     }
 
-    // Nav-capable for the active stack. PQ (PQ audiosd shadow live): the mqbpq navsd functions are
-    // built only on a nav-coded PQ unit, so their existence IS the signal. MQB: ClusterCaps.
     private boolean navCapable() {
-        if (de.vw.mib.bap.mqbpq.audiosd.functions.CurrentStationInfo.isActive()) {
-            return de.vw.mib.bap.mqbpq.navsd.functions.ManeuverDescriptor.isActive();
-        }
-        return ClusterCaps.isNavCapable();
+        return NavOutput.useNativeNavigation();
     }
 
     /**
@@ -261,21 +255,7 @@ public final class AANavReader implements Runnable {
         NavState.distanceMeters = dist;                          // raw metres (stock formatter in the shadow)
         NavState.zLevelGuidance = 0;
         NavState.ACTIVE         = true;
-        // MQB navsd shadows (no-op on PQ):
-        ActiveRgType.poke();
-        RGStatus.poke();
-        ManeuverDescriptor.poke();
-        DistanceToNextManeuver.poke();
-        TurnToInfo.poke();
-        LaneGuidance.poke();                 // fn 24
-        DistanceToDestination.poke();        // fn 21
-        TimeToDestination.poke();            // fn 22
-        // PQ navsd shadows (no-op on MQB; PQ has no ActiveRgType/RGStatus):
-        de.vw.mib.bap.mqbpq.navsd.functions.RouteGuidanceStatus.poke();
-        de.vw.mib.bap.mqbpq.navsd.functions.ManeuverDescriptor.poke();
-        de.vw.mib.bap.mqbpq.navsd.functions.DistanceToNextManeuver.poke();
-        de.vw.mib.bap.mqbpq.navsd.functions.TurnToInfo.poke();
-        de.vw.mib.bap.mqbpq.navsd.functions.DistanceTimeToDestination.poke();   // PQ merges fn 21+22
+        NavOutput.refresh();
     }
 
     // GAL (AA) NextTurnEnum + TurnSide -> VW navsd MAIN_ELEMENT (ASLNavSDConstants values). [FW-TUNE]
@@ -382,7 +362,7 @@ public final class AANavReader implements Runnable {
         // metres when 1.3 or a 1.7 frame without the string leaves us nothing else. The nav-capable
         // path deliberately does NOT do this — there the cluster's own formatter owns the units.
         String distStr = (distText != null && distText.length() > 0) ? distText : formatDistance(dist);
-        CurrentStationInfo.navPrimary = (distStr.length() > 0) ? (arrow + " " + distStr) : arrow;
+        StationDisplay.navPrimary = (distStr.length() > 0) ? (arrow + " " + distStr) : arrow;
         // The lane row takes the STREET line while the phone is sending lanes -- it is the widest
         // row (long street names live here), and the padded cells do not fit anywhere narrower. The
         // trade is deliberate: AA only sends lanes in the last few hundred metres, where the driver
@@ -390,19 +370,19 @@ public final class AANavReader implements Runnable {
         // Exception: the rerouting notice keeps the row, because this is the one line that carries
         // it, and lanes held over from the route being recalculated are stale anyway.
         String lanes = laneRow(NavState.lanes);
-        CurrentStationInfo.navSecondary =
+        StationDisplay.navSecondary =
                 (lanes.length() > 0 && !REROUTING_TEXT.equals(street)) ? lanes : street;
         // The roundabout exit number rides with the manoeuvre word: "Roundabout exit 3" reads as one
         // phrase, and the exit is not worth a line of its own. (The PQ widget has always
         // concatenated the two into its third line, so this only makes MQB agree with it.)
         String exit = quaternaryFor(event, number);
-        CurrentStationInfo.navTertiary = (exit.length() == 0) ? word
+        StationDisplay.navTertiary = (exit.length() == 0) ? word
                 : (word.length() > 0 ? (word + " " + exit) : exit);
         // How far the whole trip still has to go -- already parsed for this frame (processOnce), on
         // this path as much as on the nav-capable one; until now nothing read it here.
-        CurrentStationInfo.navQuaternary =
+        StationDisplay.navQuaternary =
                 destinationRow(NavState.destinationMeters, NavState.destinationSeconds);
-        CurrentStationInfo.pokeNav();
+        StationDisplay.pokeNav();
     }
 
     // Glyphs the cluster font actually renders.
@@ -618,33 +598,19 @@ public final class AANavReader implements Runnable {
             try {
                 NavState.ACTIVE = false;
                 NavState.approaching = false;
-                ActiveRgType.poke();
-                RGStatus.poke();
-                ManeuverDescriptor.poke();
-                DistanceToNextManeuver.poke();
-                TurnToInfo.poke();
                 NavState.lanes = NO_LANES;
-                LaneGuidance.poke();
-                // Zero before poking: a stale destination outliving its route would otherwise be the
-                // one number on the cluster nobody can tell is stale.
                 NavState.destinationMeters = 0;
                 NavState.destinationSeconds = 0;
-                DistanceToDestination.poke();
-                TimeToDestination.poke();
-                de.vw.mib.bap.mqbpq.navsd.functions.RouteGuidanceStatus.poke();
-                de.vw.mib.bap.mqbpq.navsd.functions.ManeuverDescriptor.poke();
-                de.vw.mib.bap.mqbpq.navsd.functions.DistanceToNextManeuver.poke();
-                de.vw.mib.bap.mqbpq.navsd.functions.TurnToInfo.poke();
-                de.vw.mib.bap.mqbpq.navsd.functions.DistanceTimeToDestination.poke();
+                NavOutput.refresh();
             } catch (Throwable t) {
                 // ignore
             }
         } else {
             try {
-                CurrentStationInfo.navPrimary = null;
-                CurrentStationInfo.navSecondary = null;
-                CurrentStationInfo.navTertiary = null;
-                CurrentStationInfo.navQuaternary = null;
+                StationDisplay.navPrimary = null;
+                StationDisplay.navSecondary = null;
+                StationDisplay.navTertiary = null;
+                StationDisplay.navQuaternary = null;
                 // The fourth slot is fed from NavState now, so clear that too -- for the same
                 // reason the nav-capable branch does: a destination that outlives its route is the
                 // one number on the cluster nobody can tell is stale.
@@ -652,7 +618,7 @@ public final class AANavReader implements Runnable {
                 NavState.destinationMeters = 0;
                 NavState.destinationSeconds = 0;
                 NavigationHandler.aaRouteGuidanceActive = false;
-                CurrentStationInfo.pokeNav();
+                StationDisplay.pokeNav();
             } catch (Throwable t) {
                 // ignore
             }

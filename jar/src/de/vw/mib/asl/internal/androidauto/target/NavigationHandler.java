@@ -1,7 +1,6 @@
 package de.vw.mib.asl.internal.androidauto.target;
 
 import de.adi961.miblogger.MIBLogger;
-import org.dsi.ifc.androidauto2.Constants;
 
 /**
  * AAtoKombi route-guidance state holder (media-widget path).
@@ -17,13 +16,18 @@ import org.dsi.ifc.androidauto2.Constants;
  */
 public class NavigationHandler {
 
+    // The full AA target also supplies these focus values. The shared-memory path
+    // must work on a unit whose DSI does not provide androidauto2.Constants.
+    public static final int NAVFOCUS_NATIVE = 1;
+    public static final int NAVFOCUS_PROJECTED = 2;
+
     public static volatile boolean aaRouteGuidanceActive = false;
 
     public NavigationHandler() {
     }
 
     public void navigationFocus(int focus) {
-        aaRouteGuidanceActive = (focus == Constants.NAVFOCUS_PROJECTED);
+        aaRouteGuidanceActive = (focus == NAVFOCUS_PROJECTED);
         MIBLogger.getInstance().debug("navigationFocus focus=" + focus + " aaRouteGuidanceActive=" + aaRouteGuidanceActive);
     }
 }

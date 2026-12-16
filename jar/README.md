@@ -3,6 +3,20 @@
 Loaded on the unit via `-Xbootclasspath/p:` (prepended ahead of the firmware classes), so our
 classes shadow the stock ones with the same fully-qualified names.
 
+## HMI profiles
+
+The class list below describes `standard`. See the [firmware guide](../docs/FIRMWARE.md)
+for `HMI_PROFILE=auto`, diagnostics and the differences between `legacy` and `media`.
+The latter two use `compat/GenerateFactories.java` on JDK 8 to inspect the unit's own JAR,
+rebuild the MQB and PQ audio bindings and select `AAStationInfo` for the station display.
+`LegacyReaders` starts the readers from the stock stage's lifecycle. `StationDisplay`
+holds the shared text and renders each stack's rows. `NavOutput` separates native
+navigation from the media-only profile. The optional `ShmemMediaReader.CoverArt`
+callback belongs to the standard AA target. Only the standard profile ships that target.
+
+Check `build/profile` and `build/Config.java` after a successful build. Run
+`tests/compat/run.sh` from the repository root with the same `MIBHMI` path.
+
 ## Sources (`src/`)
 
 Our own code:
@@ -57,7 +71,7 @@ MQB (`mqbab2`):
 
 PQ (`mqbpq`):
 - `…/mqbpq/audiosd/functions/CurrentStationInfo.java` — the PQ media shadow: shows live AA nav /
-  now-playing in the 3 info lines while AA is connected (fed from the MQB shadow's static holders).
+  now-playing in the 3 info lines while AA is connected (fed from the MQB StationDisplay fields).
 - `…/mqbpq/navsd/functions/{RouteGuidanceStatus,ManeuverDescriptor,DistanceToNextManeuver,TurnToInfo}.java`
   — the PQ navsd nav functions (the PQ equivalent of the MQB navsd set above).
 

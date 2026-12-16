@@ -43,7 +43,7 @@ import java.io.FileOutputStream;
 
 public class AndroidAutoTarget
         extends AbstractASLTarget
-        implements DSIServiceStateListener {
+        implements DSIServiceStateListener, ShmemMediaReader.CoverArt {
     private TimerHandler timerHandler;
     private ASLHandler aslHandler;
     private ASLEventHandler aslEventHandler;

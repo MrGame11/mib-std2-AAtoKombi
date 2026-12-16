@@ -39,7 +39,10 @@ per-session totals). Legacy `8004`/`8005` ids showing up there mean the session 
   auto-located): the tail call in `GalReceiver::init` → `init_trampoline` (session up) and the
   first call in `GalReceiver::shutdown` → `shutdown_trampoline` (session down). With
   `--aa-protocol-minor` it also rewrites the version byte `Controller::sendVersionRequest` stores —
-  located by its `strb` instruction, so no absolute address is baked in.
+  a bounded ARM decoder checks the six stores after `new[](6)`. It patches either an
+  independent `MOV` (04xx reference) or the final pair of stores (P0369T excerpt and P0253T).
+  It also checks the endpoint vtable slots and space for the extra program header.
+  See [firmware profiles and validation](../docs/FIRMWARE.md) for the assumptions and tests.
 - `DESIGN.md` — the navigation reverse-engineering spec (endpoint layout, vtable slots, protocol
   message ids, listener interface, injection mechanics).
 - `DESIGN_MEDIA.md` — the same spec for the `MediaPlaybackStatusEndpoint` (now-playing) path.

@@ -26,7 +26,7 @@ Both instrument-cluster stacks are now supported — the **MQB** (`mqbab2`) and 
 BAP cluster variants — so the same build works whether your cluster speaks the MQB or the older PQ
 protocol.
 
-> **Status:** working (navigation in the cluster's media widget, or the real Navigation menu on a
+> **Original development setup** — working (navigation in the cluster's media widget, or the real Navigation menu on a
 > nav-capable cluster, + real now-playing track).
 > Personal/educational modding project. Use COMPLETELY at your own risk.
 
@@ -161,11 +161,28 @@ only builds the two artifacts.
 
 ---
 
+## Firmware compatibility
+
+The default `HMI_PROFILE=auto` selects a build from your own HMI interfaces.
+See [Firmware profiles and test evidence](docs/FIRMWARE.md) (German) for
+[issue #1](https://github.com/MrGame11/mib-std2-AAtoKombi/issues/1), build overrides and recovery checks.
+
+| Profile | Scope | Validation for this change |
+| --- | --- | --- |
+| `standard` | Existing 04xx integration for MQB and PQ | Built and host-tested on a compatible reference |
+| `legacy` | Experimental 03xx support with stock AA target, audio and compatible native navigation | P0369T ARM excerpt and simulated HMI differences only |
+| `media` | Experimental early DSI support, AA navigation and tracks in the media widget only | Built from P0253T files and host-tested |
+
+Both older profiles leave the original AA target in place and disable AA cover art.
+Extra wheel controls and route cancellation on the test branches require `standard`.
+There has been no in-vehicle validation of these changes. Confirm the selected profile
+and a working recovery path before testing.
+
 ## Patch the unit (step by step)
 
 You build the two artifacts **against the exact files from your own unit**, then deploy them back
-with the toolbox. Nothing here is firmware-version-specific — the shim auto-adapts across STD2
-firmware builds. (Development was done on **`MST2_EU_SK_ZR_P0480T`**.)
+with the toolbox. The original development firmware was **`MST2_EU_SK_ZR_P0480T`**.
+The build requires compatible Java interfaces and a recognised GAL layout.
 
 > For a pure **FTP + Telnet** install/build/rollback flow, follow
 > [`docs/INSTALL_FTP_TELNET.md`](docs/INSTALL_FTP_TELNET.md) instead (Still requires toolbox to enable FTP/Telnet).
@@ -195,9 +212,9 @@ Use the toolbox's **"Dump files"** menu item to copy these from the unit to your
 ```
 Everything runs in Docker: it converts the `.jxe` to a jar, builds the toolchain image (cached
 after the first run), compiles both artifacts inside the container with the repo bind-mounted, and
-drops the two deployables in `dist/`. It adapts to your firmware automatically (the libgal patch
-resolves its per-build addresses from the file you pass, and the jar is rebuilt against your unit's
-`MIBHMI.jar`).
+drops the two deployables in `dist/`. The build resolves addresses from the supplied library and compiles against your
+`MIBHMI.jar`. Review the reported profile and effective settings. A failed build can leave
+older files in `dist/`. Only use the two outputs of the same successful run.
 
 ### 3. Deploy both artifacts back to the unit (with the toolbox)
 Put the two `dist/` outputs onto the toolbox SD card, then run the toolbox's Enable step:

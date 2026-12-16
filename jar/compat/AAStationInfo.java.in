@@ -1,0 +1,37 @@
+package de.vw.mib.bap.@STACK@.audiosd.functions;
+
+import de.aatokombi.LegacyReaders;
+import de.vw.mib.bap.datatypes.BAPEntity;
+import de.vw.mib.bap.@STACK@.common.api.stages.BAPStageInitializer;
+import de.vw.mib.bap.@STACK@.generated.audiosd.serializer.CurrentStationInfo_Status;
+
+/** Keep firmware listeners, initialization and all non-AA audio sources on the stock stage. */
+public final class AAStationInfo extends CurrentStationInfo {
+    public BAPEntity init(BAPStageInitializer initializer) {
+        BAPEntity initial = super.init(initializer);
+        StationDisplay.INSTANCE = this;
+        LegacyReaders.start();
+        return initial;
+    }
+
+    public void uninitialize() {
+        if (StationDisplay.INSTANCE == this) StationDisplay.INSTANCE = null;
+        super.uninitialize();
+    }
+
+    public void process(int event) {
+        try {
+            if (StationDisplay.INSTANCE == this && @SOURCE@ == 6
+                    && @CONNECTION@ == 3
+                    && de.vw.mib.bap.mqbab2.audiosd.functions.StationDisplay.hasContent()) {
+                CurrentStationInfo_Status status = this.@STATUS@();
+                StationDisplay.render(status, 3);
+                this.@DELEGATE@().getPropertyListener(this).statusProperty(status, this);
+                return;
+            }
+        } catch (Throwable ignored) {
+            // Fall back to the firmware's normal station update.
+        }
+        super.process(event);
+    }
+}

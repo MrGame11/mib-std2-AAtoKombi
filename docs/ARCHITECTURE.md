@@ -144,13 +144,13 @@ The same library exposes more endpoints the SAL likewise ignores:
 - `NotificationEndpoint` — radio/source-focus notifications (not user messages).
 
 ## Version specificity
-- **Scripts / mechanism** — portable across STD2.
-- **jar** — shadows are faithful copies of the dev unit's stock classes; within a firmware branch they
-  are usually compatible, but strictly should be recompiled against the target `MIBHMI.jar`.
+- **HMI** — the architecture above describes `standard`. Rebuild with the unit's own files.
+  [Firmware profiles](FIRMWARE.md) explains how `legacy` and `media` retain the original
+  Android Auto target and audio stages. Only `standard` and `legacy` can drive native navigation.
 - **shim** - `inject.py` **auto-resolves** all per-firmware addresses
   from the target libgal's own `.dynsym` / relocations / `.plt`, and auto-locates the `BL` patch
-  site by scanning `GalReceiver::init` for the call to the `onChannelOpened` PLT stub. The same
-  shim sources adapt to any STD2 libgal build. (Confirmed necessary in practice: even two copies
+  site by scanning `GalReceiver::init` for the call to the `onChannelOpened` PLT stub. The endpoint ABI and
+  version request still need to match a supported layout. Even two copies
   of the same build — the device copy vs the firmware-image copy — have addresses shifted by 8 bytes, so the
-  old hardcoded values were wrong for the firmware-image libgal.) See
+  old hardcoded values were wrong for the firmware-image libgal. See
   [`../shim/README.md`](../shim/README.md).

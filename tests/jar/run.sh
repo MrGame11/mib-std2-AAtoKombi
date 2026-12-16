@@ -8,7 +8,8 @@
 set -e
 cd "$(dirname "$0")/../.."
 [ -d jar/build/classes ] || { echo "run the jar build first (./build.sh <jxe> <so>)"; exit 1; }
-CP="jar/build/classes:jar/lib/MIBHMI.jar"
+MIBHMI="${MIBHMI:-jar/lib/MIBHMI.jar}"
+CP="jar/build/classes:$MIBHMI"
 rm -rf jar/build/test && mkdir -p jar/build/test
 find tests/jar -name '*.java' > jar/build/test-sources.txt
 "${JAVAC:-javac}" -nowarn -cp "$CP" -d jar/build/test @jar/build/test-sources.txt

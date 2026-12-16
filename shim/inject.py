@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # inject.py — injects navshim.so into libext.google.gal.receiver.so (no QNX tooling).
-#  - new RWX PT_LOAD with the blob (a 7th phdr is written into free space in the table)
+#  - new RWX PT_LOAD with the blob (the extra phdr reuses the GNU build-id note or padding)
 #  - .rel.dyn is moved into the new segment: [first RELATIVE][+ ours][rest]
 #  - DT_REL/DT_RELSZ/DT_RELCOUNT are patched in place
 #  - the `BL onChannelOpened` in the tail of GalReceiver::init  -> `BL init_trampoline`     (session up)
@@ -83,6 +83,13 @@ def plt_stub_for_got(e,raw,v2f,got_slot):
         va+=4
     return None
 
+def bl_target(pc, w):
+    imm = w & 0xffffff
+    if imm & 0x800000:
+        imm -= 0x1000000
+    return pc + 8 + (imm << 2)
+
+
 def find_bl_to(e,raw,v2f,syms,func_sym,target,last):
     """Scan the function `func_sym` for the BL whose target == `target` (a PLT stub).
     `last=True` keeps the last match (init's tail call); `last=False` the first (shutdown's 1st BL).
@@ -94,17 +101,62 @@ def find_bl_to(e,raw,v2f,syms,func_sym,target,last):
     for va in range(start,end,4):
         w=g32(raw,v2f(va))
         if (w&0x0F000000)==0x0B000000 and (w>>28)&0xf!=0xf:   # BL, cond != 0xF
-            imm=w&0xffffff
-            if imm&0x800000: imm-=0x1000000
-            if va+8+(imm<<2)==target:
+            if bl_target(va, w) == target:
                 hit=(v2f(va),va)
                 if not last:
                     return hit    # first match
     return hit
 
+def check_endpoint_tables(e):
+    """The shim copies 10 words and changes slot 7. Check the target ABI first."""
+    symbols = e.get_section_by_name('.dynsym')
+    rel = e.get_section_by_name('.rel.dyn')
+    if not symbols or not isinstance(rel, RelocationSection):
+        sys.exit("ERROR: missing GAL symbols or dynamic relocations")
+    slots = {}
+    for name in (SYM_NAV_VTABLE, SYM_MEDIA_VTABLE):
+        tables = symbols.get_symbol_by_name(name)
+        if not tables or len(tables) != 1 or tables[0]['st_size'] != 40:
+            sys.exit("ERROR: unexpected vtable layout for " + name)
+        slots[tables[0]['st_value'] + 0x1c] = '_ZN' + name[4:] + '12routeMessageEhtRK10shared_ptrI8IoBufferE'
+    found = set()
+    for r in rel.iter_relocations():
+        pos = r['r_offset']
+        if pos in slots:
+            if (r['r_info_type'] != 2 or pos in found or   # R_ARM_ABS32
+                    symbols.get_symbol(r['r_info_sym']).name != slots[pos]):
+                sys.exit("ERROR: unexpected routeMessage slot at 0x%x" % pos)
+            found.add(pos)
+    if len(found) != 2:
+        sys.exit("ERROR: missing routeMessage slots in GAL endpoint vtables")
+
+
+def extra_phdr_offset(e, raw):
+    """Check that the additional ELF32 program header can only replace padding or the build ID."""
+    offset = e['e_phoff'] + e['e_phnum'] * e['e_phentsize']
+    end = offset + 32
+    if e['e_phentsize'] != 32 or end > len(raw):
+        sys.exit("ERROR: invalid ELF program header table")
+    padding = bytearray(raw[offset:end])
+    for section in e.iter_sections():
+        if section['sh_type'] == 'SHT_NOBITS':
+            continue
+        start = section['sh_offset']
+        lo, hi = max(start, offset), min(start + section['sh_size'], end)
+        if hi <= lo:
+            continue
+        if section.name != '.note.gnu.build-id' or section['sh_type'] != 'SHT_NOTE':
+            sys.exit("ERROR: extra program header would overwrite " + section.name)
+        padding[lo-offset:hi-offset] = bytes(hi-lo)
+    if any(padding):
+        sys.exit("ERROR: no free space for the extra program header")
+    return offset
+
+
 def resolve_galrefs(e,raw,n_slots):
     """Resolve the n_slots .galrefs values (in g_ref enum order) and BOTH BL patch sites.
     Returns (resolved_list, init_bl(foff,va), shutdown_bl(foff,va))."""
+    check_endpoint_tables(e)
     v2f=vaddr_to_foff(e)
     syms=dynsym_map(e); js=jump_slot_map(e)
     def sym(name):
@@ -128,31 +180,107 @@ def resolve_galrefs(e,raw,n_slots):
     sd_bl  =find_bl_to(e,raw,v2f,syms,SYM_GAL_SHUTDOWN,mrsd_stub,last=False) # 1st BL
     return resolved,init_bl,sd_bl
 
-def patch_protocol_version(e,raw,minor):
-    """Rewrite the advertised AA protocol minor version.
-
-    sendVersionRequest builds `msgid=1 | major=1 | minor` (BE uint16 each) and writes the minor with
-    `strb rX,[r0,#5]`. Locate that store, take its source register, rewrite the `mov rX,#imm` feeding
-    it — no absolute address baked in, so the patch survives a different libgal build.
+def version_edits(words, minor, allocation_bl):
+    """Plan edits to the six-byte version request in ARM mode. Indices are words.
+    Accept only a straight-line construction we can account for in full.
     """
-    if not 0 <= minor <= 255: sys.exit("ERROR: --aa-protocol-minor out of range")
-    v2f=vaddr_to_foff(e); syms=dynsym_map(e)
-    if SYM_SENDVERSION not in syms: sys.exit("ERROR: %s not found in libgal"%SYM_SENDVERSION)
-    base=v2f(syms[SYM_SENDVERSION])
-    strb=None; reg=None
-    for off in range(base,base+0x100,4):                     # ARM, so 4-byte aligned
-        w=g32(raw,off)
-        if (w & 0xFFFF0FFF)==0xE5C00005:                     # strb rX,[r0,#5]
-            strb=off; reg=(w>>12)&0xF; break
-    if strb is None: sys.exit("ERROR: could not find the minor-version store in sendVersionRequest")
-    mov=None; cur=None
-    for off in range(base,strb,4):
-        w=g32(raw,off)
-        if (w & 0xFFFFFF00)==(0xE3A00000 | (reg<<12)):       # mov rX,#imm8
-            mov=off; cur=w & 0xFF
-    if mov is None: sys.exit("ERROR: could not find the `mov r%d,#imm` feeding it"%reg)
-    s32(raw,mov,0xE3A00000 | (reg<<12) | minor)
-    print("AA protocol: advertise 1.%d instead of 1.%d (mov r%d @file 0x%x)"%(minor,cur,reg,mov))
+    if not 0 <= minor <= 255:
+        raise ValueError("invalid protocol minor")
+    if (not 1 <= allocation_bl < len(words) or words[allocation_bl] >> 24 != 0xeb
+            or words[allocation_bl-1] != 0xe3a00006):  # mov r0,#6
+        raise ValueError("expected a six-byte allocation")
+    start = allocation_bl + 1
+    # The allocator returns r0. Track constant producers and offsets from that
+    # pointer separately. A definition is valid only until the next register write.
+    pointers = {0: 0}
+    constants = {}
+    stores = {}
+    for i in range(start, len(words)):
+        w = words[i]
+        rd, rn = (w >> 12) & 15, (w >> 16) & 15
+        if w & 0xfff00000 == 0xe5c00000:  # strb Rd,[Rn,#+imm12], no writeback
+            if rn not in pointers or rd not in constants:
+                raise ValueError("unknown STRB base or value")
+            pos = pointers[rn] + (w & 0xfff)
+            if pos >= 6 or pos in stores:
+                raise ValueError("unexpected or duplicate byte store")
+            stores[pos] = (i, rd, constants[rd])
+        elif w & 0xfff00000 == 0xe5d00000:  # ldrb Rd,[Rn,#+imm12] ends construction
+            break
+        elif rd == 0 or rd >= 13 or rd in constants or rd in pointers:
+            raise ValueError("unexpected register reuse")
+        elif w & 0xffff0f00 == 0xe3a00000:  # mov Rd,#imm8
+            constants[rd] = (i, w & 255)
+        elif w & 0xffff0000 == 0xe2800000:  # add Rd,r0,#imm
+            pointers[rd] = _arm_rotimm(w)
+        elif w & 0xffff0fff == 0xe1a00000:  # mov Rd,r0
+            pointers[rd] = 0
+        elif w & 0xffff0000 == 0xe59f0000:  # ldr Rd,[pc,#+imm12] (PIC base)
+            pass
+        elif w == 0xe08f0000 | (rd << 12) | rd:  # add Rd,pc,Rd
+            pass
+        else:
+            raise ValueError("unrecognised instruction 0x%08x" % w)
+    else:
+        raise ValueError("truncated request")
+    if len(stores) != 6 or [stores[p][2][1] for p in range(5)] != [0, 1, 0, 1, 0]:
+        raise ValueError("expected big-endian message 1, version 1.x")
+    last, source, (mov, current) = stores[5]
+    if rn == source:
+        raise ValueError("minor register is used as a load address")
+    if sum(s[1] == source for s in stores.values()) == 1:
+        # 04xx: the immediate feeds only the minor byte.
+        return current, {mov: (words[mov] & ~255) | minor}
+
+    # P0369T: the zero also feeds bytes 0, 2 and 4. Leave the ADD and
+    # pointer register intact. Replace the final two byte stores with
+    # MOV Rd,#(minor << 8) / STRH Rd,[r0,#4]. new[] is aligned and the
+    # little-endian halfword writes bytes 00,minor. The *next* LDRB must
+    # kill Rd without using its old value as the base.
+    high, zero, _ = stores[4]
+    if (current != 0 or zero != source or high != last-1 or last != i-1
+            or rd != source):
+        raise ValueError("shared minor register is not safe to reuse")
+    return current, {high: 0xe3a00c00 | (source << 12) | minor,
+                     last: 0xe1c000b4 | (source << 12)}
+
+
+def patch_protocol_version(e, raw, minor):
+    if not 0 <= minor <= 255:
+        sys.exit("ERROR: --aa-protocol-minor out of range")
+    if e.elfclass != 32 or not e.little_endian or e['e_machine'] != 'EM_ARM':
+        sys.exit("ERROR: expected a little-endian ARM32 libgal")
+    ds = e.get_section_by_name('.dynsym')
+    symbols = ds.get_symbol_by_name(SYM_SENDVERSION) if ds else None
+    if not symbols or len(symbols) != 1:
+        sys.exit("ERROR: expected one %s in libgal" % SYM_SENDVERSION)
+    sym = symbols[0]
+    va, size = sym['st_value'], sym['st_size']
+    try:
+        if not va or va % 4 or size < 4 or size % 4 or sym['st_info']['type'] != 'STT_FUNC':
+            raise ValueError("invalid ARM function address or size")
+        v2f = vaddr_to_foff(e)
+        base = v2f(va)
+        if base + size > len(raw) or v2f(va+size-1) != base+size-1:
+            raise ValueError("truncated function")
+        words = struct.unpack_from('<%dI' % (size//4), raw, base)
+        # Verify the allocator before relying on alignment for a halfword store.
+        slot = jump_slot_map(e).get('_Znaj')
+        stub = plt_stub_for_got(e, raw, v2f, slot) if slot else None
+        if stub is None:
+            raise ValueError("cannot resolve operator new[]")
+        calls = [i for i, w in enumerate(words) if w >> 24 == 0xeb and
+                 bl_target(va + 4*i, w) == stub]
+        if len(calls) != 1:
+            raise ValueError("expected one call to operator new[]")
+        current, edits = version_edits(words, minor, calls[0])
+    except ValueError as error:
+        sys.exit("ERROR: unsupported sendVersionRequest at 0x%x: %s" % (va, error))
+    for index, value in edits.items():
+        s32(raw, base + 4*index, value)
+    print("AA protocol: advertise 1.%d instead of 1.%d (%s at %s)" %
+          (minor, current, "MOV" if len(edits) == 1 else "MOV/STRH",
+           ", ".join("0x%x" % (base + 4*i) for i in edits)))
 
 
 def blob_image_and_relocs(blob_path):
@@ -194,7 +322,8 @@ def main():
     if a.aa_protocol_minor is not None:
         patch_protocol_version(e,raw,a.aa_protocol_minor)
     # --- ELF header ---
-    e_phoff=g32(raw,0x1c); e_phentsize=g16(raw,0x2a); e_phnum=g16(raw,0x2c)
+    ph_new_off=extra_phdr_offset(e, raw)
+    e_phnum=e['e_phnum']
     loads=[s for s in e.iter_segments() if s['p_type']=='PT_LOAD']
     top=max(s['p_vaddr']+s['p_memsz'] for s in loads)
     dynseg=next(s for s in e.iter_segments() if s['p_type']=='PT_DYNAMIC')
@@ -208,7 +337,7 @@ def main():
         if tag in DT: dt[DT[tag]]=(o,val)
         if tag==0: break
         o+=8
-    rel_foff=dt['REL'][1]; rel_sz=dt['RELSZ'][1]; relcount=dt['RELCOUNT'][1]
+    rel_foff=vaddr_to_foff(e)(dt['REL'][1]); rel_sz=dt['RELSZ'][1]; relcount=dt['RELCOUNT'][1]
     n_old=rel_sz//8
     print("libgal: DT_REL@0x%x size=0x%x (%d entries) RELCOUNT=%d phnum=%d"%(rel_foff,rel_sz,n_old,relcount,e_phnum))
 
@@ -286,9 +415,7 @@ def main():
     # 1) BLs
     s32(raw,INIT_FOFF,init_bl)
     s32(raw,SD_FOFF,sd_bl)
-    # 2) add a 7th phdr (room exists: phoff+phnum*32 .. up to DT_HASH at 0x118)
-    ph_new_off=e_phoff+e_phnum*e_phentsize
-    assert ph_new_off+e_phentsize<=0x118, "no room for the phdr"
+    # 2) add a PT_LOAD in the space checked by extra_phdr_offset
     PT_LOAD=1; PF_R=4;PF_W=2;PF_X=1
     struct.pack_into('<8I',raw,ph_new_off, PT_LOAD,new_foff,new_vaddr,new_vaddr,
                      seg_filesz,seg_memsz, PF_R|PF_W|PF_X, 0x1000)

@@ -61,8 +61,8 @@ stage "$GAL" shim/lib/libext.google.gal.receiver.so
 echo "==> [2/4] building toolchain image '$IMAGE' (first run downloads the base image)"
 docker build -t "$IMAGE" -f docker/Dockerfile .
 echo "==> [3/4] running build in container"
-docker run --rm -v "$PWD":/work -w /work --user "$(id -u):$(id -g)" -e HOME=/tmp \
-  "$IMAGE" /work/docker/entrypoint.sh
+docker run --rm -v "$PWD":/work -w /work --user "$(id -u):$(id -g)" -e HOME=/tmp -e HMI_PROFILE \
+  "$IMAGE" sh /work/docker/entrypoint.sh
 
 # 4) collect the two deployables
 echo "==> [4/4] collect -> $OUT"
@@ -78,6 +78,7 @@ echo "Then on the unit: Toolbox -> Customisation -> Navi -> Enable AAtoKombi -> 
 # --- what this build actually IS -------------------------------------------------------------
 echo
 echo "Build configuration:"
+echo "  HMI profile ..................... $(cat jar/build/profile)"
 echo "  AA protocol advertised .......... 1.7 (NavigationState: manoeuvres, lane guidance,"
 echo "                                    destination distance / travel time, rerouting notice)"
 # Every compile-time constant that went into the jar, read back out of the source that produced it.
@@ -86,7 +87,7 @@ echo "                                    destination distance / travel time, re
 # the previous build. Names are ALL_CAPS by convention; the value is taken verbatim, so a symbolic
 # one (LOG_LEVEL = MIBLogger.INFO) prints as written rather than as a number nobody remembers.
 CONSTANTS="$(sed -n 's/^[[:space:]]*public static final [A-Za-z][A-Za-z0-9_]*[[:space:]]\{1,\}\([A-Z][A-Z0-9_]*\)[[:space:]]*=[[:space:]]*\([^;]*\);.*/\1 \2/p' \
-                 jar/src/de/aatokombi/Config.java 2>/dev/null)"
+                 jar/build/Config.java 2>/dev/null)"
 if [ -n "$CONSTANTS" ]; then
   echo "  Config.java:"
   printf '%s\n' "$CONSTANTS" \

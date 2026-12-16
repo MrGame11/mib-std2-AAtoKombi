@@ -1,5 +1,8 @@
 # Navigation via navsd (nav-capable / Amundsen units)
 
+> Native AA navigation applies to `standard` and compatible `legacy` builds.
+> The [`media` profile](FIRMWARE.md) leaves the firmware's native navigation intact.
+
 An alternative output half for head units whose cluster **is** coded for navigation (e.g. Amundsen).
 Instead of rendering the maneuver text in the media now-playing widget (see
 [ARCHITECTURE.md](ARCHITECTURE.md)), it drives the real cluster **Navigation** menu through the
