@@ -15,6 +15,7 @@
 #
 set -e
 cd "$(dirname "$0")"
+echo "!!! UNTESTED ON MIB HARDWARE - DO NOT INSTALL WITHOUT VERIFIED RECOVERY. See WARNING-UNTESTED.txt" >&2
 
 MIBHMI="${MIBHMI:-lib/MIBHMI.jar}"
 JAVAC="${JAVAC:-javac}"

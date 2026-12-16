@@ -1,5 +1,13 @@
 # Firmwareprofile für AAtoKombi
 
+> [!CAUTION]
+> **TESTBRANCH — AUF KEINEM MIB GETESTET. GEFAHR EINER STARTSCHLEIFE.**
+>
+> **Ohne erprobte Rettungsmöglichkeit nicht am MIB ausprobieren.** Sichere die
+> Originaldateien extern. Prüfe vorab, ob du sie auch dann wiederherstellen kannst,
+> wenn die Bedienoberfläche und das Toolbox-Menü nicht mehr starten.
+> Diese Warnung gilt auch für das Profil `standard` und für 04xx.
+
 [Issue #1](https://github.com/MrGame11/mib-std2-AAtoKombi/issues/1) beschreibt zwei verschiedene Probleme beim Bauen mit älteren MST2-Geräten. Die Firmware stellt andere Java-Schnittstellen bereit und der ARM-Compiler erzeugt eine andere Versionsanfrage für Android Auto (AA). Der Build untersucht die HMI und die GAL-Bibliothek unabhängig voneinander. Die Train-Nummer allein entscheidet über keines der beiden Ergebnisse.
 
 ## Stand und Grenzen
@@ -11,6 +19,42 @@
 | `MST2_EU_SK_ZR_P0253T`, 5Q0035864A | `media` | AA-Abbiegehinweise und Musiktitel im Medienfenster, MQB und PQ. Das native Navigationsmenü bleibt bei der Serienfunktion. | Experimentell. JXE, JAR und GAL aus dem [Kommentar zu P0253T](https://github.com/MrGame11/mib-std2-AAtoKombi/issues/1#issuecomment-7311558653) verarbeitet. Beide Komponenten gebaut und auf dem Host geprüft. |
 
 Kein Profil wurde im Rahmen dieser Änderung auf einem Steuergerät, Prüfstand oder im Fahrzeug ausgeführt. Die Testbranches bleiben ungetestet am Gerät. Andere 02xx-, 03xx- oder 04xx-Stände können abweichen. Ein erfolgreicher Build belegt weder das Laden durch die QNX/J9-Laufzeit noch die Anzeige im Kombiinstrument. Für das im Issue erwähnte Canton-System ist kein Firmwarewechsel vorgesehen. Das Audiosystem selbst wurde nicht geprüft.
+
+## Wo erscheinen die Abbiegehinweise?
+
+Das **native Navigationsfeld** ist die Seite „Navigation“ im Kombiinstrument. Das
+Kombiinstrument zeichnet dort aus einzelnen Daten wie Richtung und Entfernung seine
+eigenen Pfeile. Die **Medienseite** verwendet die Textzeilen für Titel und Interpret
+auch für Abbiegehinweise. Beide Anzeigen befinden sich im Tacho. Keines der Profile
+überträgt die Karte des Smartphones.
+
+Für das native Feld müssen drei Voraussetzungen zusammenkommen.
+
+1. Das Telefon muss Navigationsdaten liefern. Die GAL-Bibliothek fordert AA-Protokoll
+   1.7 an. Diese Verbindung ist für beide Ausgabepfade dieselbe.
+2. Der Build braucht passende Java-Schnittstellen für die BAP-Navigationsfunktionen
+   (`navsd`, Funktionsgruppe 50). Diese sind in `standard` und `legacy` eingebunden.
+3. Das Fahrzeug muss für Navigation ausgestattet und codiert sein und das Kombiinstrument
+   die Navigationsdaten abfragen. Auf MQB liest `ClusterCaps` die Navigationseinstellung
+   des MIB. Auf PQ prüft `NavOutput`, ob die PQ-Funktion `ManeuverDescriptor` aktiv ist.
+   Erkennt die Software keinen nutzbaren Navigationspfad, wählt sie die Medienseite.
+   Die Erkennung bestätigt den tatsächlichen Empfang im Tacho nicht.
+
+| Softwarestand | AA im nativen Navigationsfeld | Technischer Unterschied |
+| --- | --- | --- |
+| 04xx-Referenz | Bei passender Ausstattung und Codierung vorgesehen | Die neuere HMI stellt die benötigten Dienste bereit. Der Build verwendet den vollständigen AA-Target und die MQB- und PQ-Navigationsfunktionen. |
+| P0369T | Im Profil `legacy` vorgesehen, für genau dieses MIB unbestätigt | Die laut Issue fehlenden Methoden betreffen unter anderem AA, Medien und Tasten. Die Serienklassen übernehmen diese Aufgaben. Die native Ausgabe setzt weiterhin kompatible Navi-Dienste voraus. |
+| P0253T | Derzeit nur Medienseite für AA | Die Original-JAR enthält `NavSDBindingFactoryAll` und `ManeuverDescriptor` für MQB und PQ. Die neueren MQB-Schnittstellen `APIFactory`, `ConfigurationService` und `NavigationService` fehlen in den erwarteten Paketen. Das Profil `media` belässt die serienmäßige Navigation unangetastet. |
+
+Ein vorhandenes Werksnavi bei P0253T zeigt, dass das Fahrzeug eigene Fahrhinweise
+darstellen kann. Für Android Auto wäre eine Anbindung an die älteren BAP-Funktionen
+mit eigener Prüfung für MQB und PQ erforderlich. Ein erzwungenes `HMI_PROFILE=legacy`
+oder eine Änderung der Protokollversion allein ergänzt diese Anbindung nicht.
+
+Auch bei nativer Ausgabe unterscheidet sich der Umfang. MQB hat unter anderem eine
+eigene Funktion für Spurhinweise und getrennte Werte für Restzeit und Zielentfernung.
+Der PQ-Pfad fasst beide Zielwerte zusammen und enthält keine eigene AA-Spurzeile
+im Navigationsmenü. Die sichtbaren Angaben hängen von Telefon, App und Tacho ab.
 
 ## Bauen
 
@@ -29,7 +73,9 @@ HMI_PROFILE=standard ./build.sh /pfad/MIBHMI.jxe /pfad/libext.google.gal.receive
 HMI_PROFILE=legacy ./build.sh /pfad/MIBHMI.jxe /pfad/libext.google.gal.receiver.so
 ```
 
-Das Hauptprojekt nutzt jetzt wie die Testbranches das Docker-Basisimage `eclipse-temurin:8-jdk-jammy`. Die Shell-Starter haben Ausführungsrechte. Die Docker-Schritte rufen die untergeordneten Skripte mit `sh` auf. Die PowerShell-Starter der beiden Testbranches reichen `HMI_PROFILE` ebenfalls durch und zeigen die wirksame Konfiguration an. Sie wurden unter Windows nicht ausgeführt.
+Das Projekt nutzt das Docker-Basisimage `eclipse-temurin:8-jdk-jammy`. Die Docker-Schritte rufen die untergeordneten Skripte mit `sh` auf. Für Windows gibt es [`build.bat` und `build.ps1`](WINDOWS_BUILD.md). Beide Startwege reichen `HMI_PROFILE` an Docker weiter und zeigen die wirksame Konfiguration an.
+
+`build.sh` und `build.ps1` zeigen die [Warnung](../WARNING-UNTESTED.txt) vor dem Build und erneut nach erfolgreichem Abschluss. Im Ausgabeordner bleibt sie unter `00-AAtoKombi-UNTESTED.txt` neben den beiden Dateien erhalten. Die Warnung ist für den PC bestimmt. Das Aktivierungsmenü auf dem MIB gehört zur separaten Toolbox. Dort kann die Installation ohne erneute Warnung beginnen.
 
 ## Vergleich mit dem Vorschlag aus dem Issue
 
@@ -68,6 +114,12 @@ Die bisherigen Java-1.3-Klassendateien (Version 47) bleiben das Ziel. Der Standa
 
 ## Branches
 
+Der veröffentlichte Testbranch `test/firmware-03xx-02xx` basiert auf `main` und dem
+Kompatibilitäts-Commit `7175b54`. Aus den beiden bisherigen Testbranches stammen
+die Windows-Startskripte und die Regeln für Zeilenenden. Lauftext, Tastenumschaltung
+und Abbruchtest bleiben separat. Die Tabelle dokumentiert die drei lokalen Stände
+aus der ursprünglichen Kompatibilitätsprüfung.
+
 | Grundlage | Lokaler Stand mit der Änderung | Besonderheiten |
 | --- | --- | --- |
 | `main` bei `1d36ae3` | `work` | Behält den Funktionsumfang von main. |
@@ -77,6 +129,14 @@ Die bisherigen Java-1.3-Klassendateien (Version 47) bleiben das Ziel. Der Standa
 Der zweite Testbranch enthält die Lauftextänderungen des ersten. Beide sind separat portiert. Beim MFA-Testbranch entkoppelt eine optionale Rückruffunktion die Abbruchprüfung vom Leser. In beiden älteren Profilen entfallen der Tasteneingriff, der experimentelle Navigationsabbruch und zugehörige Diagnoseausgaben. Die bisherigen branchspezifischen Standardwerte bleiben für `standard` erhalten.
 
 ## Tests und Reproduktion
+
+Für `test/firmware-03xx-02xx` wurden unter Linux sowohl `build.sh` als auch der
+Kommandozeilenaufruf von `build.ps1` mit PowerShell 7.4 und Docker geprüft. Bei
+P0253T und der 04xx-Referenz stimmten die Java-Klassen und die gepatchte Bibliothek
+mit den vor der Warnung getesteten Ergebnissen überein. Geprüft wurden auch die
+Warnung vor der Eingabeprüfung, die Wiederholung am Ende und die Textdatei im
+Ausgabeordner. Der Doppelklick, der Dialog und Docker Desktop unter Windows
+wurden nicht auf einem Windows-PC ausgeführt.
 
 Die drei Branches wurden jeweils mit der 04xx-kompatiblen Referenz, einer künstlich reduzierten HMI und der P0253T-HMI gebaut. Alle neun Kombinationen bestanden die Mapping-, Paket- und Anzeigetests. Die Hosttests prüfen die erzeugten Klassen mit API-Ersatzklassen und aufzeichnenden BAP-Zeichenketten. Sie prüfen unter anderem MQB mit vier und PQ mit drei Zeilen, Titel und Interpret, aktive Route, das Ende der Anzeige sowie die Bindung der beiden Unterklassen. Bei einem fehlgeschlagenen Dienstzugriff prüfen sie den Rückweg zur Serienmethode. Sie prüfen außerdem das Abmelden der aktiven Instanz, die wirksamen Schalter und das Fehlen von Verweisen auf `androidauto2` in den älteren Profilen. Die serienmäßigen JXE-Methoden werden auf dem PC nicht ausgeführt.
 

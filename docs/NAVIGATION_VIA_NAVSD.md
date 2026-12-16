@@ -1,5 +1,7 @@
 # Navigation via navsd (nav-capable / Amundsen units)
 
+> [!CAUTION]
+> **This branch is untested on MIB hardware. Do not install without verified recovery.**
 > Native AA navigation applies to `standard` and compatible `legacy` builds.
 > The [`media` profile](FIRMWARE.md) leaves the firmware's native navigation intact.
 
@@ -32,9 +34,9 @@ see below) so the unit's own navigation still works when AA is inactive.
 
 `AANavReader` polls `/dev/shmem/aa_nav` on the framework timer, maps the GAL fields to the VW
 navsd constants (`ASLNavSDConstants`), writes them into `NavState`, and pokes each function
-(`process(-1)` -> recompute -> BAP send). It is started once from `AndroidAutoTarget` and is the
-single reader for both output paths (navsd cluster menu here, and the media now-playing widget on a
-non-nav cluster — it replaced the former `ShmemNavReader` / `NavShmemReader` split).
+(`process(-1)` -> recompute -> BAP send). The reader starts from `AndroidAutoTarget` in
+`standard` and from the audio stage via `LegacyReaders` in `legacy`. Both output paths
+share this reader.
 
 ```
 phone (AA) -> patched GAL (shim) -> /dev/shmem/aa_nav -> AANavReader -> NavState
@@ -46,9 +48,10 @@ phone (AA) -> patched GAL (shim) -> /dev/shmem/aa_nav -> AANavReader -> NavState
 
 ## Falling back to the unit's own navigation (runtime `ClusterCaps`)
 
-Nav-capable vs non-nav is **not** a static per-build flag (the old `NavState.NAV_CAPABLE` is gone).
-It is detected at runtime by `ClusterCaps.isNavCapable()`, which reads
-`ConfigurationService.isNavigationFeatureSelected()` and caches the result.
+In `standard` and `legacy`, `NavOutput` chooses the path at runtime. On MQB,
+`ClusterCaps.isNavCapable()` reads `ConfigurationService.isNavigationFeatureSelected()`
+and caches a successful result. With PQ audio active, `NavOutput` checks whether the
+PQ `ManeuverDescriptor` stage is active. The `media` build always uses the audio widget.
 
 On a non-routing cluster (e.g. Bolero) the shadows speak only for Android Auto: when AA is inactive
 they report idle and never touch the stock nav-service, so those `getNavigationService()` /
@@ -57,10 +60,13 @@ they report idle and never touch the stock nav-service, so those `getNavigationS
 On a routing-capable cluster (e.g. Amundsen) the shadows register the stock nav-service listeners
 and, while AA is inactive, fall back to the unit's own nav engine for the maneuver / distance /
 turn-to-street / RG-status / rgtype — so the built-in navigation keeps drawing on the cluster
-instead of being blanked by an idle override. When AA is guiding, `NavState.ACTIVE` takes priority
-regardless, and every stock-service call is wrapped so a non-routing engine can never crash navsd.
+instead of being blanked by an idle override. When AA is guiding, `NavState.ACTIVE` takes priority.
 
-## Functions driven
+## Native functions by cluster
+
+The table describes MQB. The PQ implementation drives `RouteGuidanceStatus`,
+`ManeuverDescriptor`, `DistanceToNextManeuver`, `TurnToInfo` and the combined
+`DistanceTimeToDestination`. It has no separate AA lane row in the native menu.
 
 | Function | fid | Drives | Source field |
 |---|---|---|---|
@@ -129,7 +135,7 @@ thresholds are in the native nav engine (Java only forwards the DSI array in
 - `NavState` starts inactive; set `ACTIVE = true` (and e.g. `street`, `mainElement`, `direction`)
   for a static bench plate with no phone connected.
 
-## HW-TUNE (done, hardware-confirmed)
+## Hardware observations from earlier builds
 
 - `direction` no longer uses only coarse side buckets: the exact `angle` and the roundabout exit
   `number` from `/dev/shmem/aa_nav` now drive a precise arrow (`effectiveAngle` / `mapDirection` in

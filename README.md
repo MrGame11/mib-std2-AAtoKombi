@@ -1,5 +1,18 @@
 # AAtoKombi — Android Auto navigation on the MIB2 STD2 instrument cluster
 
+> [!CAUTION]
+> **UNTESTED ON MIB HARDWARE — BOOT LOOP RISK ON ALL FIRMWARE VERSIONS**
+>
+> **Do not install or try this branch on a unit unless you have a verified way to recover it.**
+> A startup failure can make the toolbox inaccessible. Keep the original files off the unit
+> and verify that you can restore them even if the HMI and toolbox menu never open.
+> A successful PC build and screenshots from earlier versions cannot establish that this branch will boot.
+>
+> **AM MIB UNGETESTET — OHNE ERPROBTE RETTUNGSMÖGLICHKEIT NICHT AUSPROBIEREN!**
+> Eine Startschleife kann auch das Toolbox-Menü blockieren. Prüfe vorab, ob du die extern
+> gesicherten Originale auch ohne Bedienoberfläche wiederherstellen kannst.
+> [Firmwarevergleich und Testgrenzen](docs/FIRMWARE.md)
+
 Original project by: [**kkrvch**](https://github.com/kkrvch/mib-std2-kombibridge)
 
 ---
@@ -18,17 +31,10 @@ instrument cluster of a **VW MIB2 STD2 / MST2** unit (TechniSat / Preh).
   <em>MIB2 <strong>with</strong> navigation (Amundsen): AA guidance driving the cluster's real Navigation menu.</em>
 </p>
 
-Stock MIB2 STD2 cannot do this: the firmware deliberately leaves the Android Auto
-navigation bridge disabled, and the cluster is not coded for navigation. Kombibridge adds the
-missing pieces — without reflashing the firmware and **fully reversible**.
-
-Both instrument-cluster stacks are now supported — the **MQB** (`mqbab2`) and the **PQ** (`mqbpq`)
-BAP cluster variants — so the same build works whether your cluster speaks the MQB or the older PQ
-protocol.
-
-> **Original development setup** — working (navigation in the cluster's media widget, or the real Navigation menu on a
-> nav-capable cluster, + real now-playing track).
-> Personal/educational modding project. Use COMPLETELY at your own risk.
+This test branch is based on `main` and targets both **MQB** (`mqbab2`) and **PQ** (`mqbpq`).
+The [firmware profile](#firmware-compatibility) and vehicle configuration determine where
+turn-by-turn directions appear. P0253T uses the **media widget only** for Android Auto.
+The photos show earlier development builds.
 
 ## ☕ Support this project
 
@@ -115,11 +121,11 @@ BETTER PICTURES SOON
  └──────────────────────────────────────────────────────────┘
       ▼
  ┌─ jar/ ── HMI Java mod (-Xbootclasspath/p) ───────────────┐
- │ reads the shmem files and renders them: on a nav-capable │
- │ cluster into the real navsd Navigation menu, on a        │
- │ non-nav one as text in the media now-playing widget      │
- │ (arrow, distance, street, lane row, destination ETA —    │
- │ both ways) — picked at runtime by ClusterCaps            │
+ │ Reads the shmem files and selects the output.            │
+ │ standard / legacy + native navigation available          │
+ │    -> Navigation menu via navsd                          │
+ │ media profile or no native navigation                    │
+ │    -> Media widget via audiosd                           │
  └──────────────────────────────────────────────────────────┘
       ▼
  Instrument cluster shows the live maneuver / track
@@ -150,6 +156,7 @@ docs/     ARCHITECTURE.md          — the design + notes
           NAVIGATION_VIA_NAVSD.md  — the nav-capable (navsd Navigation-menu) output path
 
 build.sh          one-button build of BOTH artifacts from the toolbox dumps (all in Docker)
+build.bat         Windows launcher for build.ps1 (Docker Desktop with Linux containers)
 docker/           the build toolchain image (JDK 8 + clang + lld + pyelftools)
 tools/            optional firmware-extraction / shadow-verification helpers
 ```
@@ -174,9 +181,9 @@ See [Firmware profiles and test evidence](docs/FIRMWARE.md) (German) for
 | `media` | Experimental early DSI support, AA navigation and tracks in the media widget only | Built from P0253T files and host-tested |
 
 Both older profiles leave the original AA target in place and disable AA cover art.
-Extra wheel controls and route cancellation on the test branches require `standard`.
-There has been no in-vehicle validation of these changes. Confirm the selected profile
-and a working recovery path before testing.
+The scrolling, steering wheel and cancellation experiments remain on separate branches.
+The native menu shows turn instructions using the cluster's own symbols. The mod does
+not mirror a phone map. Without a usable navigation channel, directions use the media widget.
 
 ## Patch the unit (step by step)
 
@@ -201,10 +208,14 @@ Use the toolbox's **"Dump files"** menu item to copy these from the unit to your
   the file we patch, so it **must be the copy from the unit** (different firmware builds differ —
   that's exactly what the shim's auto-resolve handles).
 
-> Keep an untouched backup of the original `libext.google.gal.receiver.so` — the toolbox's
-> Disable step restores it, but a manual backup is cheap insurance.
+> Keep off-unit backups of the original files, including `runHMI.sh` and
+> `libext.google.gal.receiver.so`. Verify that you can restore them without the HMI.
 
 ### 2. Build both artifacts
+
+On Windows, start [`build.bat`](docs/WINDOWS_BUILD.md) with Docker Desktop running.
+On Linux or macOS, use the following command.
+
 ```sh
 ./build.sh /path/to/your/MIBHMI.jxe /path/to/your/libext.google.gal.receiver.so
 # -> dist/AAtoKombi.jar                  (the HMI mod)
@@ -215,37 +226,45 @@ after the first run), compiles both artifacts inside the container with the repo
 drops the two deployables in `dist/`. The build resolves addresses from the supplied library and compiles against your
 `MIBHMI.jar`. Review the reported profile and effective settings. A failed build can leave
 older files in `dist/`. Only use the two outputs of the same successful run.
+Both launchers also save `00-AAtoKombi-UNTESTED.txt` alongside them. This is a PC warning
+for the tester. Leave it on the PC.
 
 ### 3. Deploy both artifacts back to the unit (with the toolbox)
+
+> [!CAUTION]
+> **STOP BEFORE INSTALLING. This branch is untested on every MIB version.**
+> **Do not enable it without a verified way to recover from a boot loop.**
+> The external toolbox may start installation immediately. Do not expect another warning on the MIB.
+
 Put the two `dist/` outputs onto the toolbox SD card, then run the toolbox's Enable step:
 - copy `dist/AAtoKombi.jar` to the SD `custom/java/` folder,
-- copy `dist/libext.google.gal.receiver.so` to the SD `custom/sal/...gal/` folder.
+- copy `dist/libext.google.gal.receiver.so` to the SD `custom/sal/` folder.
 
 The Enable step then installs the jar onto the HMI `-Xbootclasspath/p` (in `runHMI.sh`) and swaps in
 the patched libgal (keeping a backup of the original).
 
-It's **fully reversible** — the toolbox's Disable removes the jar from the bootclasspath and
-restores the original libgal. Nothing is written to flash by the mod itself (the captured data
-goes through `/dev/shmem`, a RAM filesystem).
+If the toolbox remains accessible, its Disable action removes the jar from the bootclasspath
+and restores the original library. A boot loop may prevent you from reaching that menu.
 
 ### 4. Verify on the unit
-- Connect your phone over Android Auto and start navigation → the cluster's media tab shows the
-  maneuver + street; play music with no active route → it shows the real Title/Artist/Album.
+- Start AA navigation and check the Navigation menu on a suitably configured `standard` or
+  `legacy` unit. Check the media tab for `media` builds and units without native navigation.
+  With no route active, play music and check the title and artist.
 - If something's off, check that `/dev/shmem/aa_nav` and `/dev/shmem/aa_media` exist and advance
   while the phone is connected (the patched libgal writes them) and the `MIBLogger` output for
   `AANavReader` / `ShmemMediaReader` lines.
 
 ### Options
-The defaults just work. All build-time switches live in one file —
-`jar/src/de/aatokombi/Config.java`; flip a constant and rebuild the jar:
-- `SHOW_NAV` — draw AA turn-by-turn on the cluster (the navsd **Navigation** menu on a nav-capable
-  cluster, the media widget on a non-nav one). Default on.
+Edit `jar/src/de/aatokombi/Config.java` and rebuild. Check the effective switches printed
+by the build for the selected firmware profile.
+
+- `SHOW_NAV` — show AA turn-by-turn instructions on the selected output. Default on.
 - `SHOW_MEDIA` — show the real now-playing track in the media widget when not navigating. Default on.
 - `SHOW_MEDIA_PROGRESS` — add an ASCII playback progress bar to the now-playing track. Default off.
-- `SHOW_COVER_ART` — push the AA album cover to the cluster (AID / colour Virtual Cockpit only; inert
-  on a monochrome cluster). Requires `SHOW_MEDIA`. Default off.
+- `SHOW_COVER_ART` — push the AA album cover to the cluster (AID / colour Virtual Cockpit).
+  Requires `standard` and `SHOW_MEDIA`. Default off.
 - `SUPPRESS_NAV_ACTIVE_PLACEHOLDER` — hide the stock *"Navigation on the mobile device is active"*
-  cluster placeholder. Default on.
+  cluster placeholder. Default on in `standard` and `legacy`, disabled in `media`.
 - `LOG_LEVEL` — log verbosity (`TRACE` … `SILENT`).
 
 Deeper build notes: [`docs/`](docs/) and [`shim/README.md`](shim/README.md).

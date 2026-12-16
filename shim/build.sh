@@ -24,6 +24,7 @@
 #
 set -e
 cd "$(dirname "$0")"
+echo "!!! UNTESTED ON MIB HARDWARE - DO NOT INSTALL WITHOUT VERIFIED RECOVERY. See WARNING-UNTESTED.txt" >&2
 
 LIBGAL="${1:-${LIBGAL:-lib/libext.google.gal.receiver.so}}"
 CLANG="${CLANG:-clang}"

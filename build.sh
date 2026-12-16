@@ -9,7 +9,7 @@
 #   MIBHMI.jxe                          the HMI executable (dumped from /tsd/hmi/ifs/)
 #   libext.google.gal.receiver.so       the STOCK GAL library (dumped from /tsd/lib/sal/gal/)
 #
-# Outputs (copy straight onto the SD):
+# Build outputs for a recoverable test unit only:
 #   <outdir>/AAtoKombi.jar                  -> custom/java/AAtoKombi.jar
 #   <outdir>/libext.google.gal.receiver.so  -> custom/sal/libext.google.gal.receiver.so  (patched)
 #
@@ -19,6 +19,8 @@
 #   stock libgal -----------------------------------------+    (javac+jar ; clang/lld/inject)
 set -euo pipefail
 cd "$(dirname "$0")"
+
+cat WARNING-UNTESTED.txt >&2
 
 IMAGE="aatokombi-build"
 JXE2JAR_IMAGE="${JXE2JAR_IMAGE:-ghcr.io/adi961/jxe2jar:latest}"
@@ -66,14 +68,12 @@ docker run --rm -v "$PWD":/work -w /work --user "$(id -u):$(id -g)" -e HOME=/tmp
 
 # 4) collect the two deployables
 echo "==> [4/4] collect -> $OUT"
+cp -f WARNING-UNTESTED.txt "$OUT/00-AAtoKombi-UNTESTED.txt"
 cp -f jar/build/AAtoKombi.jar                   "$OUT/AAtoKombi.jar"
 cp -f shim/build/libext.google.gal.receiver.so  "$OUT/libext.google.gal.receiver.so"
 
 echo
-echo "OK. Two files ready in $OUT :"
-echo "  AAtoKombi.jar                  -> SD custom/java/AAtoKombi.jar"
-echo "  libext.google.gal.receiver.so  -> SD custom/sal/libext.google.gal.receiver.so"
-echo "Then on the unit: Toolbox -> Customisation -> Navi -> Enable AAtoKombi -> reboot."
+echo "PC build complete. Read $OUT/00-AAtoKombi-UNTESTED.txt before using these files."
 
 # --- what this build actually IS -------------------------------------------------------------
 echo
@@ -96,3 +96,4 @@ else
   # Silence here would read as "no switches", which is never true — say it is the reader that broke.
   echo "  Config.java: could not read the constants (declaration style changed? see build.sh)"
 fi
+cat WARNING-UNTESTED.txt >&2

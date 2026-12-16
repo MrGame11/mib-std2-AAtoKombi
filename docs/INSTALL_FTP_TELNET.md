@@ -1,7 +1,13 @@
 # AAtoKombi install via FTP + Telnet
 
-> Check the [firmware profile and validation limits](FIRMWARE.md) and arrange recovery
-> before deployment. Both files must come from the same successful build for this unit.
+> [!CAUTION]
+> **UNTESTED ON MIB HARDWARE — DO NOT INSTALL WITHOUT VERIFIED RECOVERY.**
+> A boot loop can make the HMI, toolbox and network services unreachable. Verify that
+> you can restore this unit from off-unit backups even if those services never start.
+> Current FTP or Telnet access alone does not establish this.
+>
+> **AM MIB UNGETESTET — OHNE ERPROBTE RETTUNGSMÖGLICHKEIT NICHT AUSPROBIEREN!**
+> [Firmware profiles and validation limits](FIRMWARE.md)
 
 Build the two artifacts from files pulled off the unit, then deploy them over FTP + Telnet only.
 
@@ -71,6 +77,10 @@ curl -sS -u root:root --disable-epsv -T libext.google.gal.receiver.so \
 ---
 
 ## 3. Install + backup
+
+> [!CAUTION]
+> **Stop here if you cannot recover the MIB after a failed boot.** The rollback
+> commands below require access to the unit. Use both files from one successful build.
 
 `telnet {UNIT_IP}`, login: `root`, password: `root`
 
