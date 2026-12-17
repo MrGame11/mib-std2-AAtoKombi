@@ -19,7 +19,8 @@ alone cannot establish compatibility.
 | --- | --- | --- | --- |
 | Local 04xx-compatible reference | `standard` | Native Navigation page on suitably equipped and coded vehicles, media widget otherwise | Build and host tests passed. With the same compiled shim, the patched GAL library is byte-for-byte identical to the previous injector's output. |
 | `MST2_EU_SK_ZR_P0369T`, 5Q0035864B H30 | `legacy` expected | Native page if the navigation APIs match and the vehicle supports it, media widget otherwise | Experimental. The ARM excerpt from the issue was emulated. Java fallback was tested with a newer HMI from which selected APIs were removed. The original P0369T JXE and complete GAL library were unavailable. |
-| `MST2_EU_SK_ZR_P0253T`, 5Q0035864A | `media` | Turn instructions and track information in the media widget only. The stock Navigation page stays under firmware control. | Experimental. Both components were built and tested on the host using the JXE, JAR and GAL from the [P0253T report](https://github.com/MrGame11/mib-std2-AAtoKombi/issues/1#issuecomment-7311558653). |
+| `MST2_EU_SK_ZR_P0253T`, 5Q0035864A | `native02` | Native arrows, street, distance and remaining trip details on compatible clusters. MQB also has lane guidance. Media fallback available. | Experimental. Built with the [reported JXE, JAR and GAL](https://github.com/MrGame11/mib-std2-AAtoKombi/issues/1#issuecomment-7311558653). Host tests exercise both adapters with simulated stock functions. |
+| Early DSI with an unrecognized NavSD layout or an explicit media-only build | `media` | AA track and guidance in the media widget. The Navigation page stays under firmware control. | Tested with an explicit selection on P0253T and simulated layout changes. The early audio and GAL checks must still pass. |
 
 None of these changes has run on a bench unit or in a car. Other 02xx, 03xx and 04xx
 builds may differ. Loading in QNX/J9 and actual cluster output still require hardware
@@ -70,19 +71,21 @@ Native arrows depend on three things.
 
 1. The phone must send navigation data. The GAL receiver requests AA protocol 1.7 for both paths.
 2. The HMI needs compatible BAP navigation functions (`navsd`, function group 50).
-   The `standard` and `legacy` builds include these functions.
+   The `standard` and `legacy` builds supply these functions. The `native02` adapter
+   supplies AA data to the unit's own functions.
 3. The vehicle must support navigation and the cluster must subscribe to the navigation data.
-   On MQB, `ClusterCaps` reads the MIB navigation setting. On PQ, `NavOutput` checks
-   whether the PQ `ManeuverDescriptor` stage is active. The reader chooses the media
-   widget if it detects no usable native path. A positive check cannot confirm that
-   the cluster actually displays a message.
+   On `standard` and `legacy`, `ClusterCaps` checks the MQB navigation setting and
+   `NavOutput` checks for the PQ `ManeuverDescriptor` stage. On `native02`, both stacks
+   require the early navigation setting and initialized navigation stages. The reader
+   chooses the media widget when these checks fail. It cannot tell if the cluster
+   silently ignores a message.
 
 MQB has a separate lane function and separate values for remaining time and destination
 distance. PQ combines those two destination values and has no separate AA lane row on
 the native page. The phone, app and cluster determine which details are visible.
 See [Navigation via navsd](NAVIGATION_VIA_NAVSD.md) for individual functions.
 
-### Why P0253T still uses the media widget
+### How P0253T gets native arrows
 
 Both stock P0253T `NavSDBindingFactoryAll` classes create a `ManeuverDescriptor` for
 their respective stack. The stock MQB message exposes a maneuver property and PQ
@@ -97,10 +100,24 @@ On PQ, the older stage lacks the named getters used by this branch, including
 `getDirection()` and `getMainElement()`. The complete maneuver implementations compile
 against the 04xx reference and fail against P0253T.
 
-An adapter for the older stages would need to select the navigation path, publish
-guidance state and maneuvers, and hand control back to factory navigation when AA stops.
-This still needs development and separate MQB and PQ tests. Forcing `HMI_PROFILE=legacy`
-or changing the AA protocol cannot provide the missing integration.
+The [early NavSD adapter](NAVIGATION_VIA_NAVSD.md#early-navsd-on-p0253t) uses
+`BAPStageContext`, the interface through which those original functions read values.
+It supplies a temporary maneuver, street, next distance, destination and remaining
+time. MQB also receives lanes and symbol mode. Requests travel through the unit's BAP
+dispatcher. The original objects retain control of the message format, listeners,
+timers and PQ array requests. No converted firmware method body ships in the mod.
+
+On both P0253T stacks the original controller checks feature **281** before selecting
+the regional no-navigation factory. The adapter checks this setting even on EU cars,
+where the normal factory alone gives no proof of navigation support. It also checks
+the active audio stack, the dispatcher and every required stage. The `media` profile
+remains available if the cluster does not display native directions.
+
+The shared reader now clears the last output it used when the route ends or the
+output changes. A delayed NavSD start or a lost adapter can move an existing 02xx
+frame between outputs without waiting for another turn. Replaying a frame cannot
+reset its timeout. Remaining-time rounding uses a wider intermediate to keep large
+positive durations within the existing 99 h 59 min limit.
 
 ## Building
 
@@ -116,12 +133,15 @@ The source file `jar/src/de/aatokombi/Config.java` stays unchanged. After a fail
 do not use any files left in `dist/`.
 
 For diagnostics, force a profile. `standard` reports the original compiler errors without
-retrying. `legacy` requires matching named services and `media` expects the earlier audio
+retrying. `legacy` requires matching named services. `native02` rejects unmatched early
+NavSD layouts. `media` skips the navigation adapters and requires the earlier audio
 accessors. ELF and factory checks still apply.
 
 ```sh
 HMI_PROFILE=standard ./build.sh /path/to/MIBHMI.jxe /path/to/libext.google.gal.receiver.so
 HMI_PROFILE=legacy ./build.sh /path/to/MIBHMI.jxe /path/to/libext.google.gal.receiver.so
+HMI_PROFILE=native02 ./build.sh /path/to/MIBHMI.jxe /path/to/libext.google.gal.receiver.so
+HMI_PROFILE=media ./build.sh /path/to/MIBHMI.jxe /path/to/libext.google.gal.receiver.so
 ```
 
 The Docker image uses `eclipse-temurin:8-jdk-jammy` and invokes the individual scripts
@@ -182,8 +202,11 @@ It contains no complete Java diff. The P0253T compiler log also reports missing 
 and DSI interfaces and renamed BAP accessors. Disabling a feature can still leave
 references that the compiler must resolve.
 
-1. `auto` selects `media` when it finds the original `DSIAndroidAuto` without
-   `DSIAndroidAuto2`. Otherwise it compiles the full classes first. It retries with
+1. With `DSIAndroidAuto` and no `DSIAndroidAuto2`, `auto` first checks `native02`.
+   If a factory, feature flag, stage or required data key fails the compatibility
+   checks on either stack, it selects `media`. Generated NavSD sources stay separate,
+   so a partial adapter cannot enter that JAR. Tool and Java compilation errors still
+   stop the build. With the newer DSI, `auto` compiles the full classes first. It retries with
    `legacy` only for recognized JDK 8 diagnostics in classes that profile replaces.
    The first attempt's diagnostics remain in `jar/build/standard.log`. Other errors
    stop the build.
@@ -191,7 +214,7 @@ references that the compiler must resolve.
    `StationDisplay` holds the text and active audio stage for each BAP stack.
    `AANavReader` delegates output selection and navigation updates to `NavOutput`.
    `ShmemMediaReader.CoverArt` passes covers to the full AA target.
-3. `legacy` and `media` use the firmware's AA target, `CurrentStationInfo` and
+3. `legacy`, `native02` and `media` use the firmware's AA target, `CurrentStationInfo` and
    `CurrentStationHandle`. [`jar/compat/GenerateFactories.java`](../jar/compat/GenerateFactories.java)
    uses JDK 8's ASM to inspect the simple factory methods in each stack's
    `AudioSDBindingFactoryAll` and generate Java source for its bindings. Only
@@ -205,19 +228,25 @@ references that the compiler must resolve.
    and errors go to the original method. `uninitialize` detaches the active instance.
    Unit-specific factory overrides, event ordering and firmware handling of status
    messages need hardware validation.
-5. `legacy` uses named MQB services and PQ accessors. `media` identifies renamed
+5. `legacy` uses named MQB services and PQ accessors. `native02` and `media` identify renamed
    protected methods by data pool keys 1470 and 2910004 and by the return types of
    the status and delegate methods. The generator accounts for the byte order of
    large JXE constants and calls the original methods on the unit. Ambiguity stops
    generation.
 
-| Feature | `standard` | `legacy` | `media` |
-| --- | --- | --- | --- |
-| Track and guidance in the media widget | Depends on coding and settings | Depends on coding and settings | Only AA output path |
-| AA guidance on the native Navigation page | Requires suitable equipment and coding | Also requires compatible services | Disabled |
-| AA album art | Configurable | Disabled | Disabled |
-| Suppress the stock active-navigation placeholder | Configurable | Configurable | Disabled |
-| Extra wheel controls and cancellation experiments | Separate test branches only | Disabled | Disabled |
+| Feature | `standard` | `legacy` | `native02` | `media` |
+| --- | --- | --- | --- | --- |
+| Track and guidance in the media widget | Yes | Yes | Yes | Only AA output path |
+| AA arrows on the native Navigation page | Requires coding and equipment | Also requires compatible services | Requires compatible early NavSD and coding | Disabled |
+| Native street, maneuver distance, remaining distance and time | MQB and PQ | MQB and PQ | MQB and PQ | Disabled |
+| Native lane guidance | MQB | MQB | MQB | Disabled |
+| AA album art | Configurable | Disabled | Disabled | Disabled |
+| Suppress the stock active-navigation placeholder | Configurable | Configurable | MQB during native AA guidance, configurable | Disabled |
+| Extra wheel controls and cancellation experiments | Separate test branches only | Disabled | Disabled | Disabled |
+
+The table lists implemented paths. The actual display depends on the phone, app,
+cluster and equipment. An approach bar can replace the numeric distance. When native
+guidance is available, the media widget can continue to show the current track.
 
 The target is Java 1.3 class files (version 47). The standard build removes the
 `org/dsi/ifc/androidauto2/Constants` compile stub before packaging. The older profiles
@@ -227,7 +256,7 @@ shared readers' constant pools contain no references to `androidauto2`. The alte
 
 ## Branches
 
-The published `test/firmware-03xx-02xx` branch is based on `main` and compatibility
+The `test/firmware-03xx-02xx` branch is based on `main` and compatibility
 commit `7175b54`. The two earlier test branches supplied the Windows launchers and line
 ending rules. The scrolling, wheel selection and cancellation experiments remain
 separate. The table records the local branches used in the original comparison.
@@ -240,8 +269,9 @@ separate. The table records the local branches used in the original comparison.
 
 The MFA branch includes the scrolling changes from the first test branch. Both were
 ported separately. In the MFA port an optional callback separates cancellation polling
-from the reader. Both older profiles omit key interception, experimental cancellation
-and their diagnostics. `standard` retains each branch's original defaults.
+from the reader. The compatibility profiles omit key interception, experimental cancellation
+and their diagnostics. `standard` retains each branch's original defaults. The `native02`
+adapter belongs to the firmware branch only.
 
 ## Host tests and reproduction
 
@@ -262,18 +292,31 @@ javac -source 1.3 -target 1.3 -nowarn -cp jar/lib/MIBHMI.jar \
 
 The firmware branch was checked on Linux using `build.sh` and the command-line
 `build.ps1` launcher with PowerShell 7.4 and Docker. For P0253T and the 04xx reference,
-the generated Java classes and patched library matched the outputs tested before
-adding the warnings. Checks covered the warning before input validation, the repeated
+the two launchers produced matching Java class files and identical patched libraries
+for each input pair. The GAL output for each pair also matched its previous build.
+On the 04xx reference only `AANavReader`, `NavOutput` and MQB `StationDisplay` changed
+in the compiled mod. Checks covered the warning before input validation, the repeated
 warning at the end and the copy in the output directory. Windows double-click launch,
 the Windows dialog and Docker Desktop on Windows remain untested.
 
-The three local compatibility branches were built with the 04xx reference, a
+Before the `native02` adapter, the three local compatibility branches were built with the 04xx reference, a
 deliberately reduced HMI and the P0253T HMI. All nine combinations passed mapping,
 packaging and display tests. Host tests use API stubs and recording BAP strings.
 They cover four rows on MQB and three on PQ, track title and artist, active guidance,
 clearing the display and binding the two subclasses. They check fallback after a failed
 service call, detaching the active instance, the effective switches and the absence of
 `androidauto2` references in the older profiles. The host never executes stock JXE methods.
+
+The firmware branch now passes mapping, packaging and audio tests under all four
+profiles. On `native02`, [Native02Test](../tests/compat/native02/Native02Test.java)
+uses the generated bindings and the real reader, stage wrappers and iterators. It
+substitutes recording functions, a simulated dispatcher and a test configuration.
+It checks both stacks, late initialization, feature selection, queued disconnects,
+symbol mode, the MQB AA placeholder, turns, roundabouts, distance inputs, lanes,
+remaining travel time, rerouting, expiry, teardown and reinitialization. Two logged
+`test failure` exceptions are intentional. Each simulates a failed maneuver update
+and checks restoration of stock data and fallback to media. These tests do not run
+the original formatters, serialize BAP traffic or evaluate the physical display.
 
 Run the Java tests from the project root using JDK 8. Use the same `MIBHMI` path for the
 build and the tests.
@@ -288,7 +331,16 @@ export MIBHMI=/absolute/path/to/MIBHMI.jar
 `python3 tests/compat/test_profiles.py -v` needs a JAR that supports `standard`.
 It creates temporary copies, removes ExBox classes and renames newer media, DAB and
 key methods. It checks automatic selection, a forced standard build, an unknown factory
-and an unrelated Java error. This simulates API differences. On the separate scrolling
+and an unrelated Java error. To include P0253T, point `MIBHMI02` at the original converted
+early JAR while keeping `MIBHMI` set to the standard input.
+
+```sh
+MIBHMI02=/path/to/P0253T/MIBHMI.jar python3 tests/compat/test_profiles.py -v
+```
+
+The additional tests cover automatic `native02` selection, an explicit `media` build,
+an unrecognized navigation feature, a changed PQ input after successful MQB generation
+and rejection of that layout when `native02` is forced. On the separate scrolling
 and MFA branches, `./tests/text/run.sh` adds text tests. The relevant routing, key and
 cancellation tests in `tests/jar/run.sh` run under `standard`. The MFA cancellation
 diagnostics require writable `/dev/shmem` on the test host.
@@ -332,6 +384,9 @@ dumps of the same version. Keep firmware, derived JARs and patched libraries out
    `/dev/shmem/aatokombi.log` during the session. Test changing tracks, starting a route,
    rerouting, ending guidance, disconnecting and reconnecting.
 4. Check MQB and PQ separately. On a properly configured unit, check native navigation
-   under `standard` and `legacy`. Under `media`, check the media widget and confirm
+   under `standard`, `legacy` and `native02`. For P0253T, verify factory arrows before AA,
+   then check a left turn, a right turn, a roundabout, the approach display and the
+   return to factory guidance after disconnect. Check the MQB placeholder and lanes
+   separately from PQ array updates. Under `media`, check the media widget and confirm
    factory navigation still works. If startup or display problems occur, disable the
    mod and restore the originals using the recovery method verified beforehand.

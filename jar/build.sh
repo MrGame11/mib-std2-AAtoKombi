@@ -1,6 +1,6 @@
 #!/bin/sh
 # Builds AAtoKombi.jar — the HMI-side mod that reads the navigation data the shim writes to
-# /dev/shmem/aa_nav and renders it on the instrument cluster (via the media now-playing widget).
+# /dev/shmem/aa_nav and renders it on the instrument cluster via native navigation or the media widget.
 #
 # Requirements:
 #   * JDK 8 javac  — it must support "-source 1.3 -target 1.3" (newer JDKs dropped 1.3).
@@ -9,7 +9,7 @@
 #                    here. Put it at jar/lib/MIBHMI.jar, or set
 #                    MIBHMI=/path/to/MIBHMI.jar. Used as the compile classpath and for API inspection.
 #
-# Profiles: HMI_PROFILE=auto (default), standard, legacy or media. See docs/FIRMWARE.md.
+# Profiles: HMI_PROFILE=auto (default), standard, legacy, native02 or media. See docs/FIRMWARE.md.
 # Usage:   ./build.sh
 #          MIBHMI=/path/to/MIBHMI.jar JAVAC=/path/to/jdk8/bin/javac ./build.sh
 #
@@ -30,8 +30,8 @@ fi
 
 PROFILE="${HMI_PROFILE:-auto}"
 case "$PROFILE" in
-  auto|standard|legacy|media) ;;
-  *) echo "ERROR: HMI_PROFILE must be auto, standard, legacy or media" >&2; exit 1 ;;
+  auto|standard|legacy|native02|media) ;;
+  *) echo "ERROR: HMI_PROFILE must be auto, standard, legacy, native02 or media" >&2; exit 1 ;;
 esac
 echo "[1/3] compiling (javac -source/target 1.3, classpath = $MIBHMI, profile = $PROFILE)"
 mkdir -p build
@@ -47,7 +47,7 @@ compile() {
 "$JAR" tf "$MIBHMI" > build/firmware.txt
 if [ "$PROFILE" = auto ] && grep -Fxq org/dsi/ifc/androidauto/DSIAndroidAuto.class build/firmware.txt &&
     ! grep -Fxq org/dsi/ifc/androidauto2/DSIAndroidAuto2.class build/firmware.txt; then
-  PROFILE=media
+  PROFILE=native02
 fi
 find src -name '*.java' > build/sources.txt
 if [ "$PROFILE" = auto ]; then
@@ -71,27 +71,46 @@ elif [ "$PROFILE" = standard ]; then
   compile
 fi
 
-if [ "$PROFILE" = legacy ] || [ "$PROFILE" = media ]; then
-  echo "EXPERIMENTAL $PROFILE HMI: stock AndroidAutoTarget, no AA cover art"
+if [ "$PROFILE" = legacy ] || [ "$PROFILE" = media ] || [ "$PROFILE" = native02 ]; then
   # Use only the unit's own factory bindings. Keep the build tool out of the shipped JAR.
   rm -rf build/generated build/tools
   mkdir -p build/generated build/tools
   "$JAVAC" -XDignore.symbol.file -d build/tools compat/GenerateFactories.java
-  "${JAVA:-$(dirname "$(command -v "$JAVAC")")/java}" -cp build/tools GenerateFactories "$MIBHMI" build/generated "$PROFILE"
+  JAVA="${JAVA:-$(dirname "$(command -v "$JAVAC")")/java}"
+  AUDIO=$PROFILE
+  if [ "$PROFILE" = native02 ]; then
+    AUDIO=media
+    # Keep partial NavSD bindings out of the media fallback. Only a recognized firmware
+    # shape mismatch (exit 2) is recoverable. Compilation and tool failures stay fatal.
+    rm -rf build/native02
+    if "$JAVA" -cp build/tools GenerateFactories "$MIBHMI" build/native02 native02; then
+      echo "  UNTESTED early NavSD adapter for native MQB and PQ arrows"
+    else
+      status=$?
+      if [ "$status" -ne 2 ] || [ "${HMI_PROFILE:-auto}" != auto ]; then exit "$status"; fi
+      echo "  Unknown early NavSD layout. Falling back to media only." >&2
+      PROFILE=media
+    fi
+  fi
+  echo "EXPERIMENTAL $PROFILE HMI: stock AndroidAutoTarget, no AA cover art"
+  "$JAVA" -cp build/tools GenerateFactories "$MIBHMI" build/generated "$AUDIO"
   # Adjust a build-local copy only. Both launchers report these effective values.
   DISABLED=SHOW_COVER_ART
   if [ "$PROFILE" = media ]; then
-    echo "  Original DSIAndroidAuto: navigation in the media widget only, stock navsd and placeholder"
+    echo "  Original DSIAndroidAuto: stock navigation placeholder"
     DISABLED="$DISABLED|SUPPRESS_NAV_ACTIVE_PLACEHOLDER"
   fi
   sed -E "s/(public static final boolean ($DISABLED) *= *)true;/\1false;/" \
       src/de/aatokombi/Config.java > build/Config.java
   find src -name '*.java' ! -name Constants.java ! -name AndroidAutoTarget.java ! -name CurrentStationInfo.java \
       ! -name CurrentStationHandle.java ! -name Config.java > build/shared.txt
-  if [ "$PROFILE" = media ]; then
+  if [ "$AUDIO" = media ]; then
     awk '!/\/navsd\/|AndroidAutoASLDataAdapter.java/ || /\/(AANavReader|NavState)\.java$/' \
         build/shared.txt > build/sources.txt
-    echo compat/media/NavOutput.java >> build/sources.txt
+    echo "compat/$PROFILE/NavOutput.java" >> build/sources.txt
+    if [ "$PROFILE" = native02 ]; then
+      find build/native02 -name '*.java' >> build/sources.txt
+    fi
   else
     cp build/shared.txt build/sources.txt
   fi

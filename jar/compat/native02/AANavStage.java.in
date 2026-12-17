@@ -1,0 +1,234 @@
+package de.vw.mib.bap.@STACK@.navsd.functions;
+
+import de.aatokombi.Config;
+import de.vw.mib.bap.datatypes.BAPEntity;
+import de.vw.mib.bap.functions.*;
+import de.vw.mib.bap.@STACK@.ServiceManager;
+import de.vw.mib.bap.@STACK@.common.api.adapter.properties.*;
+import de.vw.mib.bap.@STACK@.common.api.stages.*;
+import de.vw.mib.bap.@STACK@.generated.navsd.serializer.@STATUS@;
+import de.vw.mib.bap.mqbab2.navsd.functions.NavOutput;
+
+/**
+ * Decorate just the selected early NavSD functions. The firmware retains its observers,
+ * message queues, distance formatter, maneuver mapping and PQ array change tracking.
+ * Only these instances see the temporary AA values. The shared ASL pool stays untouched.
+ */
+abstract class AANavStage implements BAPStage, BAPStageContext, NavOutput.Stage {
+    final NavOutput output;
+    final int slot;
+    final BAPStage stock;
+    private BAPStageContext pool;
+    // Use one complete snapshot for the stock input getters and lane timer.
+    // Direct guidance replies check the latest route state separately below.
+    private NavOutput.Frame applied;
+
+    AANavStage(NavOutput output, int slot, BAPStage stock) {
+        this.output = output;
+        this.slot = slot;
+        this.stock = stock;
+    }
+
+    public final void setDelegate(BAPStageContext context) {
+        pool = context;
+        stock.setDelegate(this);
+    }
+
+    public final BAPEntity init(BAPStageInitializer initializer) {
+        BAPEntity initial = stock.init(initializer);
+        output.attach(slot, this);
+        return initial;
+    }
+
+    public final void uninitialize() {
+        output.detach(slot, this);
+        stock.uninitialize();
+    }
+
+    public final void initialize(boolean again) { stock.initialize(again); }
+    public final int getFunctionId() { return stock.getFunctionId(); }
+
+    public final void clearFrame() { applied = null; }
+
+    public final void requestUpdate() {
+        // Match BAPStageObserver's cross-thread path. The current control unit state
+        // routes the event by function ID and schedules process() on its own thread.
+        ServiceManager.serviceManager.bapDispatcher.processDatapoolChangeWithThreadChange(
+                pool.getLogicalControlUnitID(), getFunctionId(), -1);
+    }
+
+    public final void process(int id) {
+        boolean restoring = applied != null;
+        applied = output.frame();
+        if (applied == null && !restoring) {
+            stock.process(id);
+            return;
+        }
+        try {
+            stock.process(id);
+        } catch (Throwable failure) {
+            applied = null;
+            output.failed(slot, failure);
+        }
+    }
+
+    public final boolean hmiEvent(int id) { return stock.hmiEvent(id); }
+    public final void setFunctionData(BAPStage from, Object value) { stock.setFunctionData(from, value); }
+    public final void indicationError(int code, BAPFunctionListener listener) {
+        ((BAPFunction)stock).indicationError(code, listener);
+    }
+    public final void requestAcknowledge() { ((BAPFunction)stock).requestAcknowledge(); }
+    public final void errorAcknowledge() { ((BAPFunction)stock).errorAcknowledge(); }
+
+    // The final stages use data keys through their own protected, often renamed getters.
+    public final int getInteger(int id, int fallback) {
+        NavOutput.Frame f = applied;
+        if (f != null) {
+            if (id == 1110059) return 0; // remaining time, never an arrival clock
+            if (id == 732) {
+                // MQB uses route state to mark destination distance valid. PQ combines
+                // distance with time and uses -1 independently for each absent value.
+                if (slot == NavOutput.DESTINATION && !output.isPQ() && f.destination <= 0) return 0;
+                return 1;
+            }
+        }
+        return pool.getInteger(id, fallback);
+    }
+
+    public final int getIntegerListValue(int id, int column) {
+        NavOutput.Frame f = applied;
+        if (id == 741 && f != null) {
+            if (column == 0) return f.meters;
+            if (column == 2) return f.bar;
+            if (column == 3) return f.percent;
+        }
+        if (id == 749 && f != null) {
+            // Unit 255 tells both stock formatters to convert raw meters. Bypass
+            // conversion for missing data so PQ can transmit its -1 sentinel.
+            if (column == 0) return f.destination > 0 ? f.destination : -1;
+            if (column == 1) return f.destination > 0 ? 255 : 0;
+        }
+        if (id == 1110060 && f != null) {
+            if (column == 1) return f.minutes;
+            if (column == 2) return f.hours;
+        }
+        return pool.getIntegerListValue(id, column);
+    }
+
+    public final String getStringListValue(int id, int column) {
+        NavOutput.Frame f = applied;
+        if (id == 744 && f != null) {
+            if (column == 0) return f.street;
+            if (column == 1) return ""; // suppress a stale stock signpost
+        }
+        return pool.getStringListValue(id, column);
+    }
+
+    public final IntegerIterator getIntegerListIterator(int id, int column) {
+        NavOutput.Frame f = applied;
+        if (id == 751 && f != null) {
+            if (column == 0) return new NumberRow(f.element);
+            if (column == 1) return new NumberRow(f.direction);
+            if (column == 2) return new NumberRow(f.level);
+        }
+        if (id == 742 && column >= 0 && column <= 6 && column != 1 && f != null)
+            return new LaneColumn(f, column);
+        return pool.getIntegerListIterator(id, column);
+    }
+
+    public final StringIterator getStringListIterator(int id, int column) {
+        NavOutput.Frame f = applied;
+        if (id == 751 && column == 3 && f != null) return new TextColumn(f.sides, 1);
+        if (id == 742 && column == 1 && f != null) return new TextColumn("", f.laneCount);
+        return pool.getStringListIterator(id, column);
+    }
+
+    private static final class NumberRow extends IntegerIterator {
+        private final int value;
+        private boolean consumed;
+        NumberRow(int value) { this.value = value; }
+        public int size() { return 1; }
+        public boolean hasNext() { return !consumed; }
+        public int nextInteger() { consumed = true; return value; }
+        public int integerAtIndex(int index) { return value; }
+    }
+
+    private static final class LaneColumn extends IntegerIterator {
+        private final NavOutput.Frame frame;
+        private final int column;
+        private int index;
+        LaneColumn(NavOutput.Frame frame, int column) { this.frame = frame; this.column = column; }
+        public int size() { return frame.laneCount; }
+        public boolean hasNext() { return index < size(); }
+        public int nextInteger() { return integerAtIndex(index++); }
+        public int integerAtIndex(int i) { return frame.laneValue(column, i); }
+    }
+
+    private static final class TextColumn extends StringIterator {
+        private final String value;
+        private final int count;
+        private int index;
+        TextColumn(String value, int count) { this.value = value; this.count = count; }
+        public int size() { return count; }
+        public boolean hasNext() { return index < count; }
+        public String nextString() { index++; return value; }
+        public String stringAtIndex(int index) { return value; }
+    }
+
+    public final boolean getBoolean(int id, boolean fallback) {
+        // MQB InfoStates reports state 6 for either AA or CarPlay. Mask only the AA
+        // input during our route. Pass CarPlay and the navigation engine state through.
+        if (Config.SUPPRESS_NAV_ACTIVE_PLACEHOLDER && slot == NavOutput.INFO
+                && id == 3110002 && applied != null) return false;
+        NavOutput.Frame f = applied;
+        if (id == 731 && f != null && f.laneCount == 0) return false;
+        return pool.getBoolean(id, fallback);
+    }
+
+    public final String getString(int id, String fallback) { return pool.getString(id, fallback); }
+    public final long getLongListValue(int id, int column) { return pool.getLongListValue(id, column); }
+    public final boolean getBooleanListValue(int id, int column) { return pool.getBooleanListValue(id, column); }
+    public final BooleanIterator getBooleanListIterator(int id, int col) { return pool.getBooleanListIterator(id, col); }
+    public final LongIterator getLongListIterator(int id, int col) { return pool.getLongListIterator(id, col); }
+    public final int getLogicalControlUnitID() { return pool.getLogicalControlUnitID(); }
+    public final BAPEntity dequeueBAPEntity(BAPStage stage, Class type) { return pool.dequeueBAPEntity(stage, type); }
+    public final void updateStages(BAPStage from, int[] ids, Object value) { pool.updateStages(from, ids, value); }
+    public final ArrayListener getArrayListener(BAPFunctionController c) { return pool.getArrayListener(c); }
+    public final MethodListener getMethodListener(BAPFunctionController c) { return pool.getMethodListener(c); }
+    public final PropertyListener getPropertyListener(BAPFunctionController c) {
+        return listener(pool.getPropertyListener(c));
+    }
+
+    // A cached route override can take precedence over key 732. MQB can also request
+    // map video directly via SetGet. Correct both replies only while AA owns guidance.
+    final PropertyListener listener(final PropertyListener target) {
+        // A SetGet can arrive between route stop and the queued stock refresh.
+        if ((slot != NavOutput.STATUS && slot != NavOutput.TYPE) || output.frame() == null) return target;
+        return new PropertyListener() {
+            public boolean statusProperty(BAPEntity value, Property property) {
+                if (output.frame() != null) {
+                    if (value instanceof @STATUS@) ((@STATUS@)value).rg_Status = 1;
+                    @SYMBOLS@
+                }
+                return target.statusProperty(value, property);
+            }
+            public boolean statusAckProperty(BAPEntity value, Property property) {
+                return target.statusAckProperty(value, property);
+            }
+            public void requestError(int code, BAPFunction function) { target.requestError(code, function); }
+        };
+    }
+
+    static final class Value extends AANavStage implements Property {
+        Value(NavOutput output, int slot, BAPStage stock) { super(output, slot, stock); }
+        public void getProperty(BAPEntity e, PropertyListener l) { ((Property)stock).getProperty(e, listener(l)); }
+        public void setGetProperty(BAPEntity e, PropertyListener l) { ((Property)stock).setGetProperty(e, listener(l)); }
+        public void ackProperty(BAPEntity e, PropertyListener l) { ((Property)stock).ackProperty(e, listener(l)); }
+    }
+
+    static final class Rows extends AANavStage implements Array {
+        Rows(NavOutput output, int slot, BAPStage stock) { super(output, slot, stock); }
+        public void getArray(BAPEntity e, ArrayListener l) { ((Array)stock).getArray(e, l); }
+        public void setGetArray(BAPEntity e, ArrayListener l) { ((Array)stock).setGetArray(e, l); }
+    }
+}

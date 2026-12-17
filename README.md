@@ -30,8 +30,8 @@ instrument cluster of a **VW MIB2 STD2 / MST2** unit (TechniSat / Preh).
 
 This test branch is based on `main` and targets both **MQB** (`mqbab2`) and **PQ** (`mqbpq`).
 The [firmware profile](#firmware-compatibility) and vehicle configuration determine where
-turn-by-turn directions appear. P0253T uses the **media widget only** for Android Auto.
-The photos show earlier development builds.
+turn-by-turn directions appear. P0253T now has an experimental **native arrow** adapter.
+It has passed host tests only. The photos show earlier development builds.
 
 ## ☕ Support this project
 
@@ -119,7 +119,7 @@ BETTER PICTURES SOON
       ▼
  ┌─ jar/ ── HMI Java mod (-Xbootclasspath/p) ───────────────┐
  │ Reads the shmem files and selects the output.            │
- │ standard / legacy + native navigation available          │
+ │ standard / legacy / native02 with navigation available   │
  │    -> Navigation menu via navsd                          │
  │ media profile or no native navigation                    │
  │    -> Media widget via audiosd                           │
@@ -142,6 +142,7 @@ stays gated on a non-nav unit. Full write-up with the binary evidence:
 jar/      HMI Java mod  → builds AAtoKombi.jar
   src/        our sources (incl. faithful shadows of several stock classes: the audio + AA targets
               and the navsd nav functions)
+  compat/     build-time factory generator and adapters for earlier HMI versions
   build.sh    one-command build (javac + jar)
   lib/        ← MIBHMI.jar (staged here by build.sh from the MIBHMI.jxe)
 
@@ -175,15 +176,19 @@ See [Firmware profiles and test evidence](docs/FIRMWARE.md) for
 | --- | --- | --- |
 | `standard` | Existing 04xx integration for MQB and PQ | Built and host-tested on a compatible reference |
 | `legacy` | Experimental 03xx support with stock AA target, audio and compatible native navigation | P0369T ARM excerpt and simulated HMI differences only |
-| `media` | Experimental early DSI support, AA navigation and tracks in the media widget only | Built from P0253T files and host-tested |
+| `native02` | Experimental 02xx integration for native arrows on compatible MQB and PQ clusters, with a media fallback | Built with P0253T files and tested against firmware API stubs |
+| `media` | Earlier DSI with AA navigation and tracks in the media widget only | Explicit selection and automatic fallback tested with P0253T inputs |
 
-Both older profiles leave the original AA target in place and disable AA cover art.
+All three compatibility profiles leave the original AA target in place and disable AA cover art.
 The scrolling, steering wheel and cancellation experiments remain on separate branches.
 The native menu shows turn instructions using the cluster's own symbols. The mod does
 not mirror a phone map. Without a usable navigation channel, directions use the media widget.
 
-For P0253T, the stock firmware contains the data structures for native arrows on MQB and PQ.
-Connecting the AA data to its older navigation services still requires a separate implementation.
+On P0253T, `auto` checks the early NavSD layout on both stacks. The new
+[`native02` adapter](docs/NAVIGATION_VIA_NAVSD.md#early-navsd-on-p0253t) feeds the
+firmware's own maneuver, distance, street and trip functions. MQB also has a lane row.
+This requires a navigation-equipped MIB and a cluster that already supports native
+guidance. Use `HMI_PROFILE=media` to keep AA directions in the media widget on this firmware.
 See [What to provide for a firmware check](docs/FIRMWARE.md#what-to-provide-for-a-firmware-check)
 before sharing any files.
 
@@ -249,8 +254,9 @@ If the toolbox remains accessible, its Disable action removes the jar from the b
 and restores the original library. A boot loop may prevent you from reaching that menu.
 
 ### 4. Verify on the unit
-- Start AA navigation and check the Navigation menu on a suitably configured `standard` or
-  `legacy` unit. Check the media tab for `media` builds and units without native navigation.
+- Start AA navigation and check the Navigation menu on a suitably configured `standard`,
+  `legacy` or `native02` unit. Check the media tab for `media` builds and units without native navigation.
+  End the route and confirm that the cluster follows factory navigation again.
   With no route active, play music and check the title and artist.
 - If something's off, check that `/dev/shmem/aa_nav` and `/dev/shmem/aa_media` exist and advance
   while the phone is connected (the patched libgal writes them) and the `MIBLogger` output for
@@ -266,7 +272,8 @@ by the build for the selected firmware profile.
 - `SHOW_COVER_ART` — push the AA album cover to the cluster (AID / colour Virtual Cockpit).
   Requires `standard` and `SHOW_MEDIA`. Default off.
 - `SUPPRESS_NAV_ACTIVE_PLACEHOLDER` — hide the stock *"Navigation on the mobile device is active"*
-  cluster placeholder. Default on in `standard` and `legacy`, disabled in `media`.
+  cluster placeholder. Default on in `standard` and `legacy`. In `native02` it applies only
+  during native AA guidance on MQB. Disabled in `media`.
 - `LOG_LEVEL` — log verbosity (`TRACE` … `SILENT`).
 
 Deeper build notes: [`docs/`](docs/) and [`shim/README.md`](shim/README.md).

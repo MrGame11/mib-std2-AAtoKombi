@@ -16,7 +16,7 @@ import java.util.StringTokenizer;
  *
  * Reads /dev/shmem/aa_nav (written by the patched GAL receiver / navshim) on one framework timer,
  * parses it once, and routes the maneuver to exactly ONE output, chosen at runtime by
- * {@link ClusterCaps}:
+ * {@link NavOutput}:
  *   nav-capable cluster (Amundsen) -> the real cluster Navigation menu, via NavState + the navsd
  *                                     BAP function shadows (poke -> process -> BAP send);
  *   non-nav cluster     (Bolero)   -> the media now-playing widget, via {@link StationDisplay}.
@@ -91,7 +91,10 @@ public final class AANavReader implements Runnable {
     }
 
     private void processOnce() {
-        String[] lines = readLines();
+        processFrame(readLines());
+    }
+
+    private void processFrame(String[] lines) {
         String line = (lines != null) ? lines[0] : null;
         if (line == null || line.length() == 0) {
             maybeClearStale();
@@ -150,10 +153,13 @@ public final class AANavReader implements Runnable {
             // Connected but no new maneuver (e.g. Waze frozen at a light). KEEP the last frame; the
             // long backstop only fires for a hard yank that produced no teardown call.
             maybeClearStale();
-            return;
+            // The early NavSD stages can start or stop while the phone holds one frame.
+            // Re-route that frame without extending its lifetime or reviving stale data.
+            if (cleared || !NavOutput.needsRefresh()) return;
+        } else {
+            lastSeq = seq;
+            lastSeqChangeMs = System.currentTimeMillis();
         }
-        lastSeq = seq;
-        lastSeqChangeMs = System.currentTimeMillis();
 
         // Verbosity is driven solely by Config.LOG_LEVEL (no private DEBUG flag). Compile-time constant
         // -> the per-poll string is not even built unless the jar is compiled at DEBUG/TRACE.
@@ -183,7 +189,9 @@ public final class AANavReader implements Runnable {
             return;
         }
 
-        boolean statusEdge = (norm != lastStatus);
+        boolean nativeOutput = navCapable();
+        if (!cleared && nativeOutput != NavState.ACTIVE) clearActive();
+        boolean statusEdge = cleared || norm != lastStatus;
         lastStatus = norm;
         cleared = false;
         NavState.lanes = packLanes(taggedLine(lines, '2'));   // only for a frame we are about to publish
@@ -191,7 +199,7 @@ public final class AANavReader implements Runnable {
         applyDestination(taggedLine(lines, '4'));  // distance/time to destination, 1.7 only
 
         // Router: one parse, exactly one output, chosen by the runtime cluster type.
-        if (navCapable()) {
+        if (nativeOutput) {
             publishNavsd(event, side, angle, number, streetFor(rerouting, road), dist, time);
         } else {
             if (statusEdge && handler != null) {
@@ -590,11 +598,9 @@ public final class AANavReader implements Runnable {
             return;
         }
         cleared = true;
-        // Mirror the router (processOnce): clear ONLY the active path. Crucially, on a non-nav
-        // cluster we must not poke the navsd shadows -- poke()->process() emits navsd BAP regardless
-        // of isNavCapable(), and the shadows ARE constructed on a non-nav EU unit (factory "All"), so
-        // an un-gated poke here would push navsd traffic onto a non-nav cluster (Blocker 2).
-        if (navCapable()) {
+        // Clear the path that actually received the frame. Current capabilities may
+        // have changed since then. Never wake stock NavSD to clear a media-only route.
+        if (NavState.ACTIVE) {
             try {
                 NavState.ACTIVE = false;
                 NavState.approaching = false;
@@ -758,7 +764,7 @@ public final class AANavReader implements Runnable {
         if (seconds <= 0) {
             return new int[]{ 0, 0 };
         }
-        int minutes = (seconds + 30) / 60;
+        int minutes = (int)(((long)seconds + 30L) / 60L);
         int hours = minutes / 60;
         minutes = minutes - hours * 60;
         if (hours > 99) {

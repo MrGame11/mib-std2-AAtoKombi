@@ -64,7 +64,11 @@ public final class Config {
     /**
      * Suppress the stock "Navigation on the mobile device is active" cluster placeholder.
      *
-     * The placeholder is cluster navsd InfoStates (BAP fid 38) state 6, which fires when
+     * With native02 the MQB InfoStates stage ignores its AA input (3110002) only during
+     * native AA guidance. The media profile leaves the firmware in control.
+     *
+     * On the standard reference, the placeholder is navsd InfoStates (BAP fid 38) state 6.
+     * It appears when
      * AndroidAutoASLDataAdapter.isAndroidAutoRouteGuidanceActive() (= ASLDatapool.getBoolean(895953920))
      * is true — set true on every AA nav-focus grant regardless of an active route. When this flag is
      * on, AAtoKombi's AndroidAutoASLDataAdapter shadow forces that reader to false (the single point

@@ -96,8 +96,9 @@ public final class AudioProfileTest {
                     check(!field.getBoolean(null), "unsafe legacy switch " + field.getName());
             }
         }
-        if (profile.equals("media")) {
-            check(!NavOutput.useNativeNavigation() && !Config.SUPPRESS_NAV_ACTIVE_PLACEHOLDER, "stock navsd");
+        if (profile.equals("media") || profile.equals("native02")) {
+            check(!NavOutput.useNativeNavigation(), "media fallback before NavSD initialization");
+            if (profile.equals("media")) check(!Config.SUPPRESS_NAV_ACTIVE_PLACEHOLDER, "stock placeholder");
         }
         test(false, compat);
         test(true, compat);

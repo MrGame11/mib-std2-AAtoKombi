@@ -11,3 +11,8 @@ mkdir -p "$OUT/runner" "$OUT/classes"
 "${JAVA:-java}" -cp "$OUT/classes" PackageTest "$PROFILE"
 "${JAVA:-java}" -Xverify:all -Dprofile="$PROFILE" -cp "$OUT/runner" HostHmiRunner \
     "$MIBHMI" jar/build/classes "$OUT/classes" AudioProfileTest
+if [ "$PROFILE" = native02 ]; then
+    "${JAVAC:-javac}" -cp "jar/build/classes:$MIBHMI" -d "$OUT/classes" tests/compat/native02/*.java
+    "${JAVA:-java}" -Xverify:all -cp "$OUT/runner" HostHmiRunner \
+        "$MIBHMI" jar/build/classes "$OUT/classes" Native02Test
+fi

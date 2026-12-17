@@ -28,6 +28,8 @@ public final class StationDisplay {
     // AAtoKombi feature switches (SHOW_NAV / SHOW_MEDIA / ...) live in de.aatokombi.Config.
     static volatile CurrentStationInfo INSTANCE = null;
 
+    public static boolean isActive() { return INSTANCE != null; }
+
     /** Legacy stages delegate to the stock audio path until there is text to show. */
     public static boolean hasContent() {
         String nav = navPrimary;

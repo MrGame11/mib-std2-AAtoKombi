@@ -13,6 +13,8 @@ public final class NavOutput {
         return ClusterCaps.isNavCapable();
     }
 
+    static boolean needsRefresh() { return false; }
+
     static void refresh() {
         // MQB navsd shadows (no-op on PQ):
         ActiveRgType.poke();

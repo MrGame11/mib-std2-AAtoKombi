@@ -13,7 +13,8 @@ public final class PackageTest {
 
     public static void main(String[] args) throws Exception {
         boolean standard = args[0].equals("standard");
-        boolean nav = !args[0].equals("media");
+        boolean native02 = args[0].equals("native02");
+        boolean shadows = standard || args[0].equals("legacy");
         String base = "de/vw/mib/bap/";
         try (JarFile jar = new JarFile("jar/build/AAtoKombi.jar")) {
             for (Enumeration<JarEntry> list = jar.entries(); list.hasMoreElements();) {
@@ -40,7 +41,11 @@ public final class PackageTest {
                 expect(jar, audio + "CurrentStationInfo", standard);
                 expect(jar, audio + "AudioSDBindingFactoryAll", !standard);
                 expect(jar, audio + "AAStationInfo", !standard);
-                expect(jar, base + stack + "/navsd/functions/ManeuverDescriptor", nav);
+                String nav = base + stack + "/navsd/functions/";
+                expect(jar, nav + "ManeuverDescriptor", shadows);
+                expect(jar, nav + "NavSDBindingFactoryAll", native02);
+                expect(jar, nav + "AANavStage", native02);
+                expect(jar, nav + "NavSDBindingFactoryNarNoNavi", false);
             }
             String[] features = {"de/aatokombi/MfaViewKeys", base + "mqbab2/navsd/functions/RGActDeact",
                                  base + "mqbab2/audiosd/functions/DedicatedAudioControl"};

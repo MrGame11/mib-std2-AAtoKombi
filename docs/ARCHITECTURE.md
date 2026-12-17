@@ -145,8 +145,10 @@ The same library exposes more endpoints the SAL likewise ignores:
 
 ## Version specificity
 - **HMI** — the architecture above describes `standard`. Rebuild with the unit's own files.
-  [Firmware profiles](FIRMWARE.md) explains how `legacy` and `media` retain the original
-  Android Auto target and audio stages. Only `standard` and `legacy` can drive native navigation.
+  [Firmware profiles](FIRMWARE.md) explains how `legacy`, `native02` and `media` retain
+  the original Android Auto target. `standard` and `legacy` supply their own navigation
+  functions. [`native02`](NAVIGATION_VIA_NAVSD.md#early-navsd-on-p0253t) passes AA data
+  to the stock navigation functions. `media` leaves the navigation channel untouched.
 - **shim** - `inject.py` **auto-resolves** all per-firmware addresses
   from the target libgal's own `.dynsym` / relocations / `.plt`, and auto-locates the `BL` patch
   site by scanning `GalReceiver::init` for the call to the `onChannelOpened` PLT stub. The endpoint ABI and

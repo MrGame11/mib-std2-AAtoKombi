@@ -2,7 +2,7 @@
 
 > [!CAUTION]
 > **This branch is untested on MIB hardware. Do not install without verified recovery.**
-> Native AA navigation applies to `standard` and compatible `legacy` builds.
+> Native AA navigation applies to `standard`, compatible `legacy` and experimental `native02` builds.
 > The [`media` profile](FIRMWARE.md) leaves the firmware's native navigation intact.
 
 An alternative output half for head units whose cluster **is** coded for navigation (e.g. Amundsen).
@@ -22,7 +22,77 @@ Blocker 2 in [ARCHITECTURE.md](ARCHITECTURE.md), and it is why the media-widget 
 On a nav-capable cluster the navsd group **is** subscribed, so the maneuver can be drawn where it
 belongs: arrow + distance + street, with the cluster's own approach-segment animation.
 
-## How it works
+## Early NavSD on P0253T
+
+The `native02` profile uses the existing Android Auto reader and P0253T's own BAP
+functions. Several of these functions are final and their protected input methods have
+short, firmware-specific names. Each still accepts a `BAPStageContext`. This interface
+lets the adapter provide AA inputs to individual functions without changing the shared
+navigation data or reimplementing the cluster protocol.
+
+### Build checks
+
+[GenerateFactories](../jar/compat/GenerateFactories.java) reads each stack's
+`NavSDBindingFactoryAll` and checks the constructor and each binding. The P0253T
+factories have 43 MQB and 9 PQ bindings. The generated classes wrap 9 and 5 of them,
+respectively. The other methods still construct the original classes or return null.
+The mod ships no replacements for the regional factories. On P0253T, `Arabic`
+inherits some bindings but provides its own street stage. The resulting incomplete
+set keeps AA guidance on the media path. `NarNoNavi` uses its own bindings.
+
+The generator verifies the function IDs, property or array interfaces, base classes and
+required data lookups, including the early AA flag in `InfoStates`. It checks the feature
+flag tested before the controller creates `NavSDBindingFactoryNarNoNavi` on both stacks.
+These checks identify the observed layout. A matching layout cannot prove that a
+different firmware gives every field the same meaning.
+
+### Data supplied during guidance
+
+The [stage adapter](../jar/compat/native02/AANavStage.java.in) forwards initialization,
+teardown, BAP requests, acknowledgements and unrelated reads to the stock objects. Each
+function receives the latest complete frame when its update runs on the BAP thread.
+
+| Function | MQB ID | PQ ID | Input or response during native AA guidance |
+| --- | --- | --- | --- |
+| Guidance type | 39 | — | Use symbol mode 0, including direct `SetGet` replies. The stock stage retains its requested mode. |
+| Information state | 38 | — | If `SUPPRESS_NAV_ACTIVE_PLACEHOLDER` is enabled, hide only AA flag 3110002. The CarPlay flag 3010002 passes through. |
+| Guidance status | 17 | 17 | Set route state 732 to active for the relevant functions. Report active even if a cached factory override would report idle. |
+| Maneuver | 23 | 22 | Supply one row of list 751 with the main element, direction, level and side streets. MQB uses a property. PQ retains its array comparison, change notifications and `GetArray` responses. |
+| Distance to turn | 18 | 18 | Supply meters, approach flag and percentage via list 741. The stock formatter selects units and decides when to show a bar or a number. |
+| Turn street | 20 | 20 | Supply the street or rerouting notice in list 744. Clear the previous signpost. |
+| Destination distance | 21 | 21 | List 749 uses unit 255 to request conversion from meters. Missing distance has a cleared validity flag on MQB and value −1 on PQ. |
+| Remaining time | 22 | 21 | Set 1110059 to duration mode 0. Supply hours and minutes in 1110060. Missing duration uses −1 for both. PQ combines time and distance. |
+| Lane guidance | 24 | — | List 742 carries up to six lanes selected by `AANavReader.selectLanes`. Respect the driver's setting 731 and switch off the row when no lanes arrive. |
+
+### Activation and recovery
+
+1. The audio stage starts the reader. [NavOutput](../jar/compat/native02/NavOutput.java)
+   checks the active audio stack, feature flag 281, dispatcher availability and the
+   complete set of initialized navigation functions from one factory. On EU units
+   `NavSDBindingFactoryAll` can exist without navigation, so the factory alone is insufficient.
+2. The reader publishes a snapshot for the active stack. The adapter requests an update
+   with `processDatapoolChangeWithThreadChange`, using the stock logical control unit ID,
+   function ID and update value −1. The controller resolves the current function and
+   calls `process`. It retains control of actual BAP delivery, formatters and timers.
+3. On stop, disconnect, session change or timeout, the reader drops the AA snapshot
+   before requesting fresh stock output. A delayed request reads the current snapshot,
+   so an old event cannot reintroduce a canceled route. Direct MQB mode replies check
+   the current route even while the first or last update is still queued.
+   Teardown clears cached inputs without issuing requests into a closing pool.
+4. A dispatch or processing exception during AA guidance disables that adapter until
+   reinitialization. It requests a stock refresh where possible. On the next poll the
+   reader can move the same phone frame back to the media widget. It can also move an
+   existing frame to native guidance after late initialization. Neither transition
+   extends the stale-data timeout.
+
+At INFO level, look for `Early NavSD selected on MQB` or `Early NavSD selected on PQ`
+in the HMI log when a route starts, and `Early NavSD released` when it ends.
+These messages report the reader's choice. The adapter cannot detect a cluster that
+silently ignores navigation data. Verify that factory navigation already shows arrows
+on the cluster. See the [firmware guide](FIRMWARE.md) for test coverage and the
+explicit `media` fallback.
+
+## Navigation functions on standard and legacy
 
 The navsd functions are constructed by `NavSDBindingFactoryAll` via plain `new Xxx()`. Loading
 faithful **shadows** of those classes ahead of the stock ones (`-Xbootclasspath/p`, the same
@@ -64,7 +134,7 @@ instead of being blanked by an idle override. When AA is guiding, `NavState.ACTI
 
 ## Native functions by cluster
 
-The table describes MQB. The PQ implementation drives `RouteGuidanceStatus`,
+The table describes the MQB functions in `standard` and `legacy`. The PQ implementation drives `RouteGuidanceStatus`,
 `ManeuverDescriptor`, `DistanceToNextManeuver`, `TurnToInfo` and the combined
 `DistanceTimeToDestination`. It has no separate AA lane row in the native menu.
 

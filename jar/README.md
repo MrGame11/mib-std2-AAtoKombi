@@ -6,13 +6,21 @@ classes shadow the stock ones with the same fully-qualified names.
 ## HMI profiles
 
 The class list below describes `standard`. See the [firmware guide](../docs/FIRMWARE.md)
-for `HMI_PROFILE=auto`, diagnostics and the differences between `legacy` and `media`.
-The latter two use `compat/GenerateFactories.java` on JDK 8 to inspect the unit's own JAR,
+for `HMI_PROFILE=auto`, diagnostics and the differences between `legacy`, `native02` and `media`.
+These three use `compat/GenerateFactories.java` on JDK 8 to inspect the unit's own JAR,
 rebuild the MQB and PQ audio bindings and select `AAStationInfo` for the station display.
 `LegacyReaders` starts the readers from the stock stage's lifecycle. `StationDisplay`
 holds the shared text and renders each stack's rows. `NavOutput` separates native
 navigation from the media-only profile. The optional `ShmemMediaReader.CoverArt`
 callback belongs to the standard AA target. Only the standard profile ships that target.
+
+For `native02`, [`compat/native02/NavOutput.java`](compat/native02/NavOutput.java)
+selects an initialized NavSD factory and holds one AA snapshot. The build specializes
+[`AANavStage.java.in`](compat/native02/AANavStage.java.in) for each stack.
+The wrappers supply data through `BAPStageContext`. The firmware retains its own
+serializers, array handling, timers and observers. Generated navigation sources stay
+in `build/native02`, separate from the shared audio sources in `build/generated`.
+See [early NavSD on P0253T](../docs/NAVIGATION_VIA_NAVSD.md#early-navsd-on-p0253t).
 
 Check `build/profile` and `build/Config.java` after a successful build. Run
 `tests/compat/run.sh` from the repository root with the same `MIBHMI` path.

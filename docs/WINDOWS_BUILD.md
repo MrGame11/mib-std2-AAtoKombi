@@ -26,8 +26,10 @@ Pass the two input paths and, optionally, an output directory.
 ```
 
 The default is `HMI_PROFILE=auto`. For diagnostics, set `$env:HMI_PROFILE = 'standard'`
-before building to request the full profile. Set `$env:HMI_PROFILE = 'auto'` to
-restore automatic selection.
+before building to request the full profile. With the P0253T files, automatic selection
+checks for `native02`. Use `$env:HMI_PROFILE = 'media'` to keep AA directions in the
+media widget or `$env:HMI_PROFILE = 'native02'` to report an unsupported early navigation
+layout as a build error. Set `$env:HMI_PROFILE = 'auto'` to restore automatic selection.
 
 The PC build only creates local files. The separate toolbox can start modifying
 the MIB as soon as you select the activation command. Do not expect another warning
